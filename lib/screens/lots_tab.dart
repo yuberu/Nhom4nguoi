@@ -9,7 +9,7 @@ import '../widgets/list_state_view.dart';
 import '../widgets/snack.dart';
 import 'lot_detail_screen.dart';
 
-/// Tab 1 – Danh sách bãi xe tải từ API bằng ListView.builder.
+/// Tab 1: Danh sách bãi xe lấy từ Backend API.
 class LotsTab extends StatefulWidget {
   const LotsTab({super.key});
 
@@ -18,10 +18,12 @@ class LotsTab extends StatefulWidget {
 }
 
 class _LotsTabState extends State<LotsTab> {
-  final _service = ParkingService();
+  final ParkingService _service = ParkingService();
 
   List<ParkingLot> _lots = [];
+
   bool _loading = true;
+  bool _requestInProgress = false;
   String? _error;
 
   @override
@@ -30,9 +32,18 @@ class _LotsTabState extends State<LotsTab> {
     _load();
   }
 
+  /// Tải danh sách bãi xe từ API.
   Future<void> _load({bool silent = false}) async {
-    if (!silent) {
-      setState(() => _loading = true);
+    // Tránh gửi nhiều request cùng lúc.
+    if (_requestInProgress) return;
+
+    _requestInProgress = true;
+
+    if (!silent && mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
     }
 
     try {
@@ -47,20 +58,40 @@ class _LotsTabState extends State<LotsTab> {
     } on ApiException catch (e) {
       if (!mounted) return;
 
-      setState(() => _error = e.message);
+      setState(() {
+        _error = e.message;
+      });
 
       if (_lots.isNotEmpty) {
         showSnack(context, e.message);
       }
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _error = 'Không thể tải danh sách bãi xe.';
+      });
+
+      if (_lots.isNotEmpty) {
+        showSnack(
+          context,
+          'Không thể tải danh sách bãi xe.',
+        );
+      }
     } finally {
+      _requestInProgress = false;
+
       if (mounted) {
-        setState(() => _loading = false);
+        setState(() {
+          _loading = false;
+        });
       }
     }
   }
 
+  /// Mở màn hình chi tiết bãi xe.
   Future<void> _openDetail(ParkingLot lot) async {
-    final booking = await Navigator.push<Booking>(
+    final Booking? booking = await Navigator.push<Booking>(
       context,
       MaterialPageRoute(
         builder: (_) => LotDetailScreen(lot: lot),
@@ -75,7 +106,8 @@ class _LotsTabState extends State<LotsTab> {
         'Đặt chỗ tại ${lot.name} thành công!',
       );
 
-      _load(silent: true);
+      // Tải lại dữ liệu sau khi đặt chỗ thành công.
+      await _load(silent: true);
     }
   }
 
@@ -84,6 +116,13 @@ class _LotsTabState extends State<LotsTab> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Bãi giữ xe'),
+        actions: [
+          IconButton(
+            tooltip: 'Làm mới',
+            onPressed: _loading ? null : () => _load(),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
       ),
       body: ListStateView(
         loading: _loading,
@@ -91,7 +130,7 @@ class _LotsTabState extends State<LotsTab> {
         isEmpty: _lots.isEmpty,
         emptyText: 'Chưa có bãi xe nào.',
         emptyIcon: Icons.local_parking_outlined,
-        onRefresh: () => _load(silent: true),
+        onRefresh: () => _load(),
         child: ListView.builder(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(12),
@@ -110,6 +149,7 @@ class _LotsTabState extends State<LotsTab> {
   }
 }
 
+/// Thẻ hiển thị thông tin một bãi xe.
 class _LotCard extends StatelessWidget {
   const _LotCard({
     required this.lot,
@@ -122,7 +162,10 @@ class _LotCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    final colors = theme.colorScheme;
+
+    final latitude = lot.latitude;
+    final longitude = lot.longitude;
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -132,43 +175,51 @@ class _LotCard extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
+              // Biểu tượng bãi xe.
               Container(
                 width: 64,
                 height: 64,
                 decoration: BoxDecoration(
-                  color: cs.primaryContainer,
+                  color: colors.primaryContainer,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
                   Icons.local_parking,
                   size: 34,
-                  color: cs.onPrimaryContainer,
+                  color: colors.onPrimaryContainer,
                 ),
               ),
 
               const SizedBox(width: 14),
 
+              // Thông tin bãi xe.
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       lot.name,
-                      style: theme.textTheme.titleMedium,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
 
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
 
+                    // Địa chỉ.
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Icon(
                           Icons.place_outlined,
-                          size: 16,
-                          color: cs.onSurfaceVariant,
+                          size: 17,
+                          color: colors.onSurfaceVariant,
                         ),
-                        const SizedBox(width: 4),
+                        const SizedBox(width: 5),
                         Expanded(
                           child: Text(
                             lot.address,
@@ -182,13 +233,26 @@ class _LotCard extends StatelessWidget {
 
                     const SizedBox(height: 6),
 
-                    Text(
-                      'Vị trí: ${lot.latitude}, ${lot.longitude}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
+                    // Tọa độ.
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.location_on_outlined,
+                          size: 16,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            '$latitude, $longitude',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -198,7 +262,7 @@ class _LotCard extends StatelessWidget {
 
               Icon(
                 Icons.chevron_right,
-                color: cs.onSurfaceVariant,
+                color: colors.onSurfaceVariant,
               ),
             ],
           ),

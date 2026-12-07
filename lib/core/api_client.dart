@@ -7,8 +7,15 @@ import 'package:http/http.dart' as http;
 import 'config.dart';
 import 'token_storage.dart';
 
+// =========================================
+// API EXCEPTION
+// =========================================
+
 class ApiException implements Exception {
-  ApiException(this.message, {this.statusCode});
+  ApiException(
+    this.message, {
+    this.statusCode,
+  });
 
   final String message;
   final int? statusCode;
@@ -17,8 +24,10 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
-/// HTTP client dùng chung.
-/// Tự động gửi JWT Token và xử lý lỗi bằng tiếng Việt.
+// =========================================
+// API CLIENT
+// =========================================
+
 class ApiClient {
   ApiClient._();
 
@@ -26,14 +35,18 @@ class ApiClient {
 
   final http.Client _http = http.Client();
 
-  /// Được gọi khi server trả 401 và người dùng đã có token.
+  /// Callback điều hướng khi JWT hết hạn.
   Future<void> Function()? onUnauthorized;
 
-  bool _handlingUnauthorized = false;
+  /// Chống xử lý nhiều request 401 đồng thời.
+  Future<void>? _sessionExpiration;
 
-  // =========================
-  // CÁC PHƯƠNG THỨC HTTP
-  // =========================
+  /// Đánh dấu phiên đã hết hạn.
+  bool _sessionExpired = false;
+
+  // =========================================
+  // HTTP METHODS
+  // =========================================
 
   Future<dynamic> get(String path) {
     return _send('GET', path);
@@ -43,73 +56,104 @@ class ApiClient {
     String path,
     Map<String, dynamic> body,
   ) {
-    return _send('POST', path, body: body);
+    return _send(
+      'POST',
+      path,
+      body: body,
+    );
   }
 
   Future<dynamic> put(
     String path,
     Map<String, dynamic> body,
   ) {
-    return _send('PUT', path, body: body);
+    return _send(
+      'PUT',
+      path,
+      body: body,
+    );
   }
 
   Future<dynamic> delete(String path) {
     return _send('DELETE', path);
   }
 
-  // =========================
-  // XỬ LÝ REQUEST
-  // =========================
+  // =========================================
+  // SEND REQUEST
+  // =========================================
 
   Future<dynamic> _send(
     String method,
     String path, {
     Map<String, dynamic>? body,
   }) async {
-    final uri = Uri.parse('${AppConfig.baseUrl}$path');
+    final uri = Uri.parse(
+      '${AppConfig.baseUrl}$path',
+    );
 
     final token = await TokenStorage.read();
+
+    final hasToken =
+        token != null && token.trim().isNotEmpty;
 
     final headers = <String, String>{
       'Accept': 'application/json',
       'Content-Type': 'application/json',
-      if (token != null && token.isNotEmpty)
-        'Authorization': 'Bearer $token',
+      if (hasToken)
+        'Authorization': 'Bearer ${token.trim()}',
     };
 
-    final payload = body == null ? null : jsonEncode(body);
+    final payload = body == null
+        ? null
+        : jsonEncode(body);
 
     final http.Response response;
 
+    // =========================================
+    // SEND HTTP REQUEST
+    // =========================================
+
     try {
-      final request = switch (method) {
-        'POST' => _http.post(
+      final Future<http.Response> request;
+
+      switch (method) {
+        case 'POST':
+          request = _http.post(
             uri,
             headers: headers,
             body: payload,
-          ),
-        'PUT' => _http.put(
+          );
+          break;
+
+        case 'PUT':
+          request = _http.put(
             uri,
             headers: headers,
             body: payload,
-          ),
-        'DELETE' => _http.delete(
+          );
+          break;
+
+        case 'DELETE':
+          request = _http.delete(
             uri,
             headers: headers,
-          ),
-        _ => _http.get(
+          );
+          break;
+
+        default:
+          request = _http.get(
             uri,
             headers: headers,
-          ),
-      };
+          );
+      }
 
-      response = await request.timeout(AppConfig.timeout);
-
+      response = await request.timeout(
+        AppConfig.timeout,
+      );
     } on TimeoutException {
       throw ApiException(
         'Máy chủ phản hồi quá lâu. Vui lòng thử lại sau.',
       );
-
     } on http.ClientException {
       throw ApiException(
         'Không thể kết nối máy chủ. Hãy kiểm tra kết nối mạng.',
@@ -118,34 +162,36 @@ class ApiClient {
       if (e is ApiException) rethrow;
 
       throw ApiException(
-        'Đã xảy ra lỗi khi kết nối máy chủ: $e',
+        'Đã xảy ra lỗi khi kết nối máy chủ.',
       );
     }
 
-    // =========================
-    // ĐỌC DỮ LIỆU JSON
-    // =========================
+    // =========================================
+    // DECODE JSON
+    // =========================================
 
     dynamic data;
 
     if (response.bodyBytes.isNotEmpty) {
       try {
-        data = jsonDecode(
-          utf8.decode(response.bodyBytes),
+        final responseText = utf8.decode(
+          response.bodyBytes,
         );
+
+        data = jsonDecode(responseText);
       } on FormatException {
         data = null;
       }
     }
 
-    // =========================
-    // XỬ LÝ LỖI ĐĂNG NHẬP
-    // =========================
+    // =========================================
+    // HANDLE HTTP 401
+    // =========================================
 
-    if (response.statusCode == 401 &&
-        token != null &&
-        token.isNotEmpty) {
-      await _expireSession();
+    if (response.statusCode == 401) {
+      if (hasToken) {
+        await _expireSession();
+      }
 
       throw ApiException(
         _messageOf(data) ??
@@ -154,9 +200,9 @@ class ApiClient {
       );
     }
 
-    // =========================
-    // XỬ LÝ CÁC MÃ LỖI HTTP
-    // =========================
+    // =========================================
+    // HANDLE OTHER HTTP ERRORS
+    // =========================================
 
     if (response.statusCode >= 400) {
       throw ApiException(
@@ -169,25 +215,40 @@ class ApiClient {
     return data;
   }
 
-  // =========================
-  // XỬ LÝ PHIÊN ĐĂNG NHẬP
-  // =========================
+  // =========================================
+  // EXPIRE SESSION
+  // =========================================
 
-  Future<void> _expireSession() async {
-    if (_handlingUnauthorized) return;
-
-    _handlingUnauthorized = true;
-
-    try {
-      await onUnauthorized?.call();
-    } finally {
-      _handlingUnauthorized = false;
-    }
+  Future<void> _expireSession() {
+    return _sessionExpiration ??=
+        _clearSessionAndNotify().whenComplete(() {
+      _sessionExpiration = null;
+    });
   }
 
-  // =========================
-  // LẤY THÔNG BÁO TỪ BACKEND
-  // =========================
+  Future<void> _clearSessionAndNotify() async {
+    // Chỉ xử lý một lần cho phiên hiện tại.
+    if (_sessionExpired) return;
+
+    _sessionExpired = true;
+
+    // 1. Xóa JWT.
+    await TokenStorage.clear();
+
+    // 2. Điều hướng về Login.
+    await onUnauthorized?.call();
+  }
+
+  /// Gọi sau khi đăng nhập thành công.
+  /// Cho phép phiên mới hoạt động bình thường.
+  void resetSession() {
+    _sessionExpired = false;
+    _sessionExpiration = null;
+  }
+
+  // =========================================
+  // READ BACKEND MESSAGE
+  // =========================================
 
   String? _messageOf(dynamic data) {
     if (data is Map) {
@@ -205,9 +266,9 @@ class ApiClient {
     return null;
   }
 
-  // =========================
-  // THÔNG BÁO LỖI MẶC ĐỊNH
-  // =========================
+  // =========================================
+  // DEFAULT ERROR MESSAGE
+  // =========================================
 
   String _defaultErrorMessage(int statusCode) {
     switch (statusCode) {

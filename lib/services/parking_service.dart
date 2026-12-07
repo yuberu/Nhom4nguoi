@@ -1,5 +1,7 @@
 
 import '../core/api_client.dart';
+import '../core/token_storage.dart';
+
 import '../models/app_user.dart';
 import '../models/booking.dart';
 import '../models/parking_lot.dart';
@@ -15,18 +17,17 @@ class AuthResult {
   final AppUser user;
 }
 
-// ================= ĐƯỜNG DẪN API =================
+// =========================================
+// ĐƯỜNG DẪN API KHÁCH HÀNG
+// =========================================
 
 const String kVehiclesPath = '/xe';
 const String kBookingsPath = '/dat-cho';
+const String kParkingLotsPath = '/bai-xe';
 
-// Các trường API đặt chỗ.
-// Chưa thay đổi cho đến khi kiểm tra Backend đặt chỗ.
-const String kBookingLotKey = 'baiXeId';
-const String kBookingVehicleKey = 'xeId';
-const String kBookingHoursKey = 'soGio';
-
-// ==================================================
+// =========================================
+// PARKING SERVICE
+// =========================================
 
 class ParkingService {
   ParkingService({ApiClient? client})
@@ -34,27 +35,70 @@ class ParkingService {
 
   final ApiClient _api;
 
-  // ================= XÁC THỰC =================
+  // =========================================
+  // XÁC THỰC
+  // =========================================
 
+  /// Đăng nhập tài khoản khách hàng.
   Future<AuthResult> login(
     String email,
     String password,
   ) async {
     final data = _asMap(
       await _api.post('/auth/dang-nhap', {
-        'email': email,
+        'email': email.trim(),
         'matKhau': password,
       }),
     );
 
+    final token = data['token']?.toString();
+
+    if (token == null ||
+        token.trim().isEmpty ||
+        token == 'null') {
+      throw ApiException(
+        'Máy chủ không trả về JWT Token hợp lệ.',
+      );
+    }
+
+    final user = AppUser.fromJson(
+      _asMap(data['nguoiDung']),
+    );
+
+    final role = user.role?.trim().toUpperCase();
+
+    // Chỉ cho phép khách hàng.
+    if (role != 'KHACH') {
+      await TokenStorage.clear();
+
+      throw ApiException(
+        'Ứng dụng hiện chỉ hỗ trợ tài khoản khách hàng.',
+      );
+    }
+
+    // Lưu JWT.
+    await TokenStorage.save(token.trim());
+
+    // Bắt đầu phiên mới.
+    _api.resetSession();
+
     return AuthResult(
-      token: data['token'].toString(),
-      user: AppUser.fromJson(
-        _asMap(data['nguoiDung']),
-      ),
+      token: token.trim(),
+      user: user,
     );
   }
 
+  /// Đăng xuất.
+  Future<void> logout() async {
+    await TokenStorage.clear();
+  }
+
+  /// Kiểm tra có JWT hay không.
+  Future<bool> hasSession() async {
+    return TokenStorage.hasToken();
+  }
+
+  /// Đăng ký tài khoản khách hàng.
   Future<AppUser> register({
     required String fullName,
     required String email,
@@ -63,32 +107,65 @@ class ParkingService {
   }) async {
     final data = _asMap(
       await _api.post('/auth/dang-ky', {
-        'hoTen': fullName,
-        'email': email,
-        'soDienThoai': phone,
+        'hoTen': fullName.trim(),
+        'email': email.trim(),
+        'soDienThoai': phone.trim(),
         'matKhau': password,
       }),
     );
 
-    return AppUser.fromJson(
+    final user = AppUser.fromJson(
       _asMap(data['nguoiDung']),
     );
+
+    final role = user.role?.trim().toUpperCase();
+
+    if (role != 'KHACH') {
+      throw ApiException(
+        'Máy chủ không tạo được tài khoản khách hàng hợp lệ.',
+      );
+    }
+
+    return user;
   }
 
+  /// Kiểm tra thông tin người dùng hiện tại.
   Future<AppUser> me() async {
     final data = _asMap(
       await _api.get('/auth/me'),
     );
 
-    return AppUser.fromJson(
+    if (data['nguoiDung'] == null) {
+      throw ApiException(
+        'Máy chủ không trả về thông tin người dùng.',
+      );
+    }
+
+    final user = AppUser.fromJson(
       _asMap(data['nguoiDung']),
     );
+
+    final role = user.role?.trim().toUpperCase();
+
+    if (role != 'KHACH') {
+      await TokenStorage.clear();
+
+      throw ApiException(
+        'Tài khoản không được phép sử dụng ứng dụng.',
+      );
+    }
+
+    return user;
   }
 
-  // ================= BÃI XE =================
+  // =========================================
+  // BÃI XE
+  // =========================================
 
   Future<List<ParkingLot>> getLots() async {
-    final response = await _api.get('/bai-xe');
+    final response = await _api.get(
+      kParkingLotsPath,
+    );
 
     return _asList(response)
         .map(
@@ -96,14 +173,17 @@ class ParkingService {
             _asMap(e),
           ),
         )
-        .toList(growable: true);
+        .toList();
   }
 
-  // ================= PHƯƠNG TIỆN =================
+  // =========================================
+  // PHƯƠNG TIỆN
+  // =========================================
 
-  // Lấy danh sách xe
   Future<List<Vehicle>> getVehicles() async {
-    final response = await _api.get(kVehiclesPath);
+    final response = await _api.get(
+      kVehiclesPath,
+    );
 
     return _asList(response)
         .map(
@@ -111,10 +191,9 @@ class ParkingService {
             _asMap(e),
           ),
         )
-        .toList(growable: true);
+        .toList();
   }
 
-  // Thêm xe
   Future<Vehicle> createVehicle({
     required String plate,
     required String type,
@@ -136,7 +215,6 @@ class ParkingService {
     );
   }
 
-  // Sửa xe
   Future<Vehicle> updateVehicle(
     int id, {
     required String plate,
@@ -159,17 +237,20 @@ class ParkingService {
     );
   }
 
-  // Xóa xe
   Future<void> deleteVehicle(int id) async {
     await _api.delete(
       '$kVehiclesPath/$id',
     );
   }
 
-  // ================= ĐẶT CHỖ =================
+  // =========================================
+  // ĐẶT CHỖ
+  // =========================================
 
   Future<List<Booking>> getBookings() async {
-    final response = await _api.get(kBookingsPath);
+    final response = await _api.get(
+      kBookingsPath,
+    );
 
     return _asList(response)
         .map(
@@ -177,34 +258,45 @@ class ParkingService {
             _asMap(e),
           ),
         )
-        .toList(growable: true);
+        .toList();
   }
 
- Future<Booking> createBooking({
-  required int lotId,
-  required int vehicleId,
-  required int hours,
-}) async {
-  final start = DateTime.now();
-  final end = start.add(Duration(hours: hours));
+  Future<Booking> createBooking({
+    required int lotId,
+    required int vehicleId,
+    required int hours,
+  }) async {
+    if (hours <= 0) {
+      throw ApiException(
+        'Số giờ đặt chỗ phải lớn hơn 0.',
+      );
+    }
 
-  final data = await _api.post(
-    kBookingsPath,
-    {
-      'bai_xe_id': lotId,
-      'xe_id': vehicleId,
-      'thoi_gian_bat_dau': start.toUtc().toIso8601String(),
-      'thoi_gian_ket_thuc': end.toUtc().toIso8601String(),
-    },
-  );
+    final data = await _api.post(
+      kBookingsPath,
+      {
+        'baiXeId': lotId,
+        'xeId': vehicleId,
+        'soGio': hours,
+      },
+    );
 
-  return Booking.fromJson(_unwrapMap(data));
-}
+    return Booking.fromJson(
+      _unwrapMap(data),
+    );
   }
 
-  // ================= HÀM HỖ TRỢ =================
+  Future<void> cancelBooking(int id) async {
+    await _api.put(
+      '$kBookingsPath/$id/huy',
+      {},
+    );
+  }
 
-  // Chuyển dữ liệu thành Map
+  // =========================================
+  // HÀM HỖ TRỢ XỬ LÝ JSON
+  // =========================================
+
   Map<String, dynamic> _asMap(dynamic data) {
     if (data is Map) {
       return Map<String, dynamic>.from(data);
@@ -215,11 +307,10 @@ class ParkingService {
     );
   }
 
-  // Đọc Map được Backend bọc trong duLieu
   Map<String, dynamic> _unwrapMap(dynamic data) {
     final map = _asMap(data);
 
-    if (map['du_lieu'] is Map) {  
+    if (map['du_lieu'] is Map) {
       return _asMap(map['du_lieu']);
     }
 
@@ -234,7 +325,6 @@ class ParkingService {
     return map;
   }
 
-  // Đọc danh sách được Backend bọc trong duLieu
   List<dynamic> _asList(dynamic data) {
     if (data is List) {
       return data;
@@ -253,7 +343,7 @@ class ParkingService {
     }
 
     throw ApiException(
-      'Dữ liệu máy chủ trả về không hợp lệ.',
+      'Dữ liệu danh sách máy chủ trả về không hợp lệ.',
     );
   }
-
+}

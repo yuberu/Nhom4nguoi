@@ -1,22 +1,29 @@
+
 import 'package:flutter/material.dart';
 
 import 'core/api_client.dart';
-import 'core/token_storage.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
 import 'screens/register_screen.dart';
 import 'screens/splash_screen.dart';
 
-final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+final GlobalKey<NavigatorState> navigatorKey =
+    GlobalKey<NavigatorState>();
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Token hết hạn (server trả 401) -> xóa token và về màn hình đăng nhập.
+  // Xử lý khi JWT hết hạn hoặc không hợp lệ.
+  // ApiClient đã tự xóa JWT trước khi gọi callback.
   ApiClient.instance.onUnauthorized = () async {
-    await TokenStorage.clear();
-    navigatorKey.currentState
-        ?.pushNamedAndRemoveUntil('/login', (route) => false);
+    final navigator = navigatorKey.currentState;
+
+    if (navigator == null) return;
+
+    navigator.pushNamedAndRemoveUntil(
+      '/login',
+      (route) => false,
+    );
   };
 
   runApp(const ParkingApp());
@@ -31,6 +38,7 @@ class ParkingApp extends StatelessWidget {
       title: 'Bãi xe thông minh',
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
+
       theme: ThemeData(
         useMaterial3: true,
         colorSchemeSeed: Colors.indigo,
@@ -38,7 +46,9 @@ class ParkingApp extends StatelessWidget {
           border: OutlineInputBorder(),
         ),
       ),
+
       initialRoute: '/',
+
       routes: {
         '/': (context) => const SplashScreen(),
         '/login': (context) => const LoginScreen(),

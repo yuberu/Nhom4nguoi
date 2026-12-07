@@ -1,9 +1,11 @@
 
 import jwt from 'jsonwebtoken';
 
+// ========================================
+// 1. XÁC THỰC JWT
+// ========================================
 export const xacThuc = (req, res, next) => {
   try {
-    // Lấy token từ Header Authorization
     const authHeader = req.headers.authorization;
 
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -15,7 +17,6 @@ export const xacThuc = (req, res, next) => {
 
     const token = authHeader.split(' ')[1];
 
-    // Kiểm tra JWT_SECRET
     if (!process.env.JWT_SECRET) {
       return res.status(500).json({
         thanhCong: false,
@@ -23,10 +24,8 @@ export const xacThuc = (req, res, next) => {
       });
     }
 
-    // Xác thực token
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    // Lưu thông tin người dùng vào request
     req.nguoiDung = decoded;
 
     next();
@@ -36,4 +35,18 @@ export const xacThuc = (req, res, next) => {
       loi: 'Token không hợp lệ hoặc đã hết hạn',
     });
   }
+};
+
+// ========================================
+// 2. KIỂM TRA QUYỀN QUẢN LÝ
+// ========================================
+export const chiQuanLy = (req, res, next) => {
+  if (req.nguoiDung?.vaiTro !== 'QUAN_LY') {
+    return res.status(403).json({
+      thanhCong: false,
+      loi: 'Bạn không có quyền truy cập chức năng quản lý',
+    });
+  }
+
+  next();
 };
