@@ -9,7 +9,6 @@ import '../widgets/list_state_view.dart';
 import '../widgets/snack.dart';
 import 'lot_detail_screen.dart';
 
-/// Tab 1: Danh sách bãi xe lấy từ Backend API.
 class LotsTab extends StatefulWidget {
   const LotsTab({super.key});
 
@@ -19,12 +18,15 @@ class LotsTab extends StatefulWidget {
 
 class _LotsTabState extends State<LotsTab> {
   final ParkingService _service = ParkingService();
+  final TextEditingController _searchController =
+      TextEditingController();
 
   List<ParkingLot> _lots = [];
 
   bool _loading = true;
   bool _requestInProgress = false;
   String? _error;
+  String _keyword = '';
 
   @override
   void initState() {
@@ -32,9 +34,13 @@ class _LotsTabState extends State<LotsTab> {
     _load();
   }
 
-  /// Tải danh sách bãi xe từ API.
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   Future<void> _load({bool silent = false}) async {
-    // Tránh gửi nhiều request cùng lúc.
     if (_requestInProgress) return;
 
     _requestInProgress = true;
@@ -73,10 +79,7 @@ class _LotsTabState extends State<LotsTab> {
       });
 
       if (_lots.isNotEmpty) {
-        showSnack(
-          context,
-          'Không thể tải danh sách bãi xe.',
-        );
+        showSnack(context, 'Không thể tải danh sách bãi xe.');
       }
     } finally {
       _requestInProgress = false;
@@ -89,7 +92,17 @@ class _LotsTabState extends State<LotsTab> {
     }
   }
 
-  /// Mở màn hình chi tiết bãi xe.
+  List<ParkingLot> get _filteredLots {
+    final keyword = _keyword.trim().toLowerCase();
+
+    if (keyword.isEmpty) return _lots;
+
+    return _lots.where((lot) {
+      return lot.name.toLowerCase().contains(keyword) ||
+          lot.address.toLowerCase().contains(keyword);
+    }).toList();
+  }
+
   Future<void> _openDetail(ParkingLot lot) async {
     final Booking? booking = await Navigator.push<Booking>(
       context,
@@ -106,50 +119,153 @@ class _LotsTabState extends State<LotsTab> {
         'Đặt chỗ tại ${lot.name} thành công!',
       );
 
-      // Tải lại dữ liệu sau khi đặt chỗ thành công.
       await _load(silent: true);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Bãi giữ xe'),
-        actions: [
-          IconButton(
-            tooltip: 'Làm mới',
-            onPressed: _loading ? null : () => _load(),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: ListStateView(
-        loading: _loading,
-        error: _error,
-        isEmpty: _lots.isEmpty,
-        emptyText: 'Chưa có bãi xe nào.',
-        emptyIcon: Icons.local_parking_outlined,
-        onRefresh: () => _load(),
-        child: ListView.builder(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(12),
-          itemCount: _lots.length,
-          itemBuilder: (context, index) {
-            final lot = _lots[index];
+    final colors = Theme.of(context).colorScheme;
 
-            return _LotCard(
-              lot: lot,
-              onTap: () => _openDetail(lot),
-            );
-          },
+    return Scaffold(
+      backgroundColor: const Color(0xFFF7F8FC),
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Thanh tìm kiếm
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.04),
+                      blurRadius: 12,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (value) {
+                    setState(() {
+                      _keyword = value;
+                    });
+                  },
+                  decoration: InputDecoration(
+                    hintText: 'Tìm bãi xe gần bạn...',
+                    hintStyle: TextStyle(
+                      color: Colors.grey.shade500,
+                      fontSize: 14,
+                    ),
+                    prefixIcon: const Icon(
+                      Icons.search,
+                      color: Color(0xFF5964A8),
+                    ),
+                    suffixIcon: _keyword.isNotEmpty
+                        ? IconButton(
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() {
+                                _keyword = '';
+                              });
+                            },
+                            icon: const Icon(Icons.close),
+                          )
+                        : null,
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 15,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+            // Tiêu đề danh sách
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Bãi xe gần bạn',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF20243A),
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${_filteredLots.length} bãi xe',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    onPressed: _loading ? null : () => _load(),
+                    tooltip: 'Làm mới',
+                    icon: const Icon(Icons.refresh),
+                    color: colors.primary,
+                  ),
+                ],
+              ),
+            ),
+
+            // Danh sách bãi xe
+            Expanded(
+              child: ListStateView(
+                loading: _loading,
+                error: _error,
+                isEmpty: _lots.isEmpty,
+                emptyText: 'Chưa có bãi xe nào.',
+                emptyIcon: Icons.local_parking_outlined,
+                onRefresh: () => _load(),
+                child: _filteredLots.isEmpty
+                    ? ListView(
+                        physics:
+                            const AlwaysScrollableScrollPhysics(),
+                        children: const [
+                          SizedBox(height: 100),
+                          Center(
+                            child: Text(
+                              'Không tìm thấy bãi xe phù hợp.',
+                            ),
+                          ),
+                        ],
+                      )
+                    : ListView.builder(
+                        physics:
+                            const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(
+                          16, 0, 16, 16,
+                        ),
+                        itemCount: _filteredLots.length,
+                        itemBuilder: (context, index) {
+                          final lot = _filteredLots[index];
+
+                          return _LotCard(
+                            lot: lot,
+                            onTap: () => _openDetail(lot),
+                          );
+                        },
+                      ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// Thẻ hiển thị thông tin một bãi xe.
 class _LotCard extends StatelessWidget {
   const _LotCard({
     required this.lot,
@@ -161,40 +277,48 @@ class _LotCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    final latitude = lot.latitude;
-    final longitude = lot.longitude;
-
-    return Card(
-      clipBehavior: Clip.antiAlias,
+    return Container(
       margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.045),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
       child: InkWell(
         onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(13),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              // Biểu tượng bãi xe.
+              // Biểu tượng bãi xe
               Container(
-                width: 64,
-                height: 64,
+                width: 48,
+                height: 48,
                 decoration: BoxDecoration(
-                  color: colors.primaryContainer,
-                  borderRadius: BorderRadius.circular(12),
+                  color: const Color(0xFFEEF0FF),
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                child: Icon(
-                  Icons.local_parking,
-                  size: 34,
-                  color: colors.onPrimaryContainer,
+                alignment: Alignment.center,
+                child: const Text(
+                  'P',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF4B559D),
+                  ),
                 ),
               ),
 
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
 
-              // Thông tin bãi xe.
+              // Thông tin bãi xe
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -203,66 +327,56 @@ class _LotCard extends StatelessWidget {
                       lot.name,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF25283A),
+                      ),
+                    ),
+
+                    const SizedBox(height: 5),
+
+                    Text(
+                      lot.address,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade600,
                       ),
                     ),
 
                     const SizedBox(height: 8),
 
-                    // Địa chỉ.
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.place_outlined,
-                          size: 17,
-                          color: colors.onSurfaceVariant,
+                    // Nhãn mở chi tiết
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8F7F0),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text(
+                        'Xem thông tin bãi xe',
+                        style: TextStyle(
+                          color: Color(0xFF21845C),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
                         ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Text(
-                            lot.address,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 6),
-
-                    // Tọa độ.
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.location_on_outlined,
-                          size: 16,
-                          color: colors.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Text(
-                            '$latitude, $longitude',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
               ),
 
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
 
               Icon(
                 Icons.chevron_right,
-                color: colors.onSurfaceVariant,
+                color: Colors.grey.shade500,
+                size: 23,
               ),
             ],
           ),

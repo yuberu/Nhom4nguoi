@@ -261,31 +261,39 @@ class ParkingService {
         .toList();
   }
 
-  Future<Booking> createBooking({
-    required int lotId,
-    required int vehicleId,
-    required int hours,
-  }) async {
-    if (hours <= 0) {
-      throw ApiException(
-        'Số giờ đặt chỗ phải lớn hơn 0.',
-      );
-    }
+  /// Tạo đặt chỗ.
+  /// Backend yêu cầu:
+  /// - bai_xe_id
+  /// - xe_id
+  /// - thoi_gian_bat_dau
+  /// - thoi_gian_ket_thuc
 
-    final data = await _api.post(
-      kBookingsPath,
-      {
-        'baiXeId': lotId,
-        'xeId': vehicleId,
-        'soGio': hours,
-      },
-    );
-
-    return Booking.fromJson(
-      _unwrapMap(data),
+Future<Booking> createBooking({
+  required int lotId,
+  required int vehicleId,
+  required int hours,
+}) async {
+  if (hours < 1 || hours > 72) {
+    throw ApiException(
+      'Số giờ đặt chỗ phải từ 1 đến 72.',
     );
   }
 
+  final data = await _api.post(
+    kBookingsPath,
+    {
+      'baiXeId': lotId,
+      'xeId': vehicleId,
+      'soGio': hours,
+    },
+  );
+
+  return Booking.fromJson(
+    _unwrapMap(data),
+  );
+}
+
+  /// Hủy đặt chỗ.
   Future<void> cancelBooking(int id) async {
     await _api.put(
       '$kBookingsPath/$id/huy',
@@ -346,4 +354,20 @@ class ParkingService {
       'Dữ liệu danh sách máy chủ trả về không hợp lệ.',
     );
   }
+  Future<Map<String, dynamic>> createPayment(int bookingId) async {
+  final data = await _api.post(
+    '$kBookingsPath/$bookingId/thanh-toan',
+    {},
+  );
+
+  return _unwrapMap(data);
+}
+
+Future<Map<String, dynamic>> getPaymentStatus(int bookingId) async {
+  final data = await _api.get(
+    '$kBookingsPath/$bookingId/thanh-toan',
+  );
+
+  return _unwrapMap(data);
+}
 }

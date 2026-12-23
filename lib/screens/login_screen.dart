@@ -8,6 +8,10 @@ import '../core/validators.dart';
 import '../services/parking_service.dart';
 import '../widgets/snack.dart';
 
+const Color _primaryBlue = Color(0xFF3F4998);
+const Color _darkText = Color(0xFF17213D);
+const Color _mutedText = Color(0xFF73798C);
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -31,9 +35,7 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  // =========================================
   // ĐĂNG NHẬP
-  // =========================================
 
   Future<void> _submit() async {
     if (_loading) return;
@@ -56,7 +58,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
       final role = result.user.role?.trim().toUpperCase();
 
-      // Chỉ cho phép tài khoản khách hàng.
       if (role != 'KHACH') {
         await TokenStorage.clear();
 
@@ -70,13 +71,10 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      // Đăng nhập thành công:
-      // Đặt lại trạng thái phiên của ApiClient.
       ApiClient.instance.resetSession();
 
       if (!mounted) return;
 
-      // JWT đã được ParkingService.login() lưu.
       Navigator.pushNamedAndRemoveUntil(
         context,
         '/home',
@@ -84,7 +82,6 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     } on ApiException catch (e) {
       if (!mounted) return;
-
       showSnack(context, e.message);
     } catch (e) {
       if (!mounted) return;
@@ -102,9 +99,7 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  // =========================================
   // MỞ ĐĂNG KÝ
-  // =========================================
 
   Future<void> _openRegister() async {
     if (_loading) return;
@@ -129,133 +124,413 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  // =========================================
-  // GIAO DIỆN
-  // =========================================
+  // Ô NHẬP LIỆU
+
+  InputDecoration _inputDecoration({
+    required String hint,
+    required IconData icon,
+    Widget? suffix,
+  }) {
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: const TextStyle(
+        color: Color(0xFF9297A6),
+        fontSize: 15,
+      ),
+      prefixIcon: Icon(
+        icon,
+        color: _mutedText,
+        size: 21,
+      ),
+      suffixIcon: suffix,
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: 18,
+        vertical: 19,
+      ),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(17),
+        borderSide: const BorderSide(
+          color: Color(0xFFE0E2E9),
+        ),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(17),
+        borderSide: const BorderSide(
+          color: Color(0xFFE0E2E9),
+        ),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(17),
+        borderSide: const BorderSide(
+          color: _primaryBlue,
+          width: 1.5,
+        ),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(17),
+        borderSide: const BorderSide(
+          color: Colors.redAccent,
+        ),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(17),
+        borderSide: const BorderSide(
+          color: Colors.redAccent,
+          width: 1.5,
+        ),
+      ),
+    );
+  }
+
+  // HEADER
+
+  Widget _buildHeader() {
+    return Container(
+      width: double.infinity,
+      height: 300,
+      clipBehavior: Clip.hardEdge,
+      decoration: const BoxDecoration(
+        color: _primaryBlue,
+      ),
+      child: Stack(
+        children: [
+          // Họa tiết bãi đỗ xe
+          Positioned(
+            right: -10,
+            top: -35,
+            child: Opacity(
+              opacity: 0.12,
+              child: Icon(
+                Icons.local_parking,
+                size: 230,
+                color: Colors.white,
+              ),
+            ),
+          ),
+
+          Positioned(
+            right: 30,
+            top: 10,
+            child: _parkingDecoration(),
+          ),
+
+          Positioned(
+            right: 30,
+            bottom: -75,
+            child: _parkingDecoration(),
+          ),
+
+          // Nội dung header
+          Positioned(
+            left: 28,
+            right: 20,
+            top: 45,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(19),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text(
+                    'P',
+                    style: TextStyle(
+                      color: _primaryBlue,
+                      fontSize: 43,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 23),
+
+                const Text(
+                  'Bãi xe thông minh',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 27,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+
+                const SizedBox(height: 5),
+
+                const Text(
+                  'Tìm chỗ, đặt chỗ, vào bãi không cần chạm.',
+                  style: TextStyle(
+                    color: Color(0xFFE0E4FF),
+                    fontSize: 14,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _parkingDecoration() {
+    return SizedBox(
+      width: 175,
+      height: 145,
+      child: Row(
+        children: List.generate(
+          4,
+          (index) => Expanded(
+            child: Container(
+              margin: const EdgeInsets.symmetric(
+                horizontal: 4,
+              ),
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(
+                    color: Colors.white.withValues(alpha: 0.7),
+                    width: 2,
+                  ),
+                  right: BorderSide(
+                    color: Colors.white.withValues(alpha: 0.7),
+                    width: 2,
+                  ),
+                ),
+              ),
+              child: index == 2
+                  ? Align(
+                      alignment: Alignment.topCenter,
+                      child: Container(
+                        margin: const EdgeInsets.only(top: 20),
+                        width: 35,
+                        height: 75,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(
+                            alpha: 0.18,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    )
+                  : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // FORM ĐĂNG NHẬP
+
+  Widget _buildLoginForm() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(
+        26,
+        34,
+        26,
+        28,
+      ),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(35),
+        ),
+      ),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Đăng nhập',
+              style: TextStyle(
+                color: _darkText,
+                fontSize: 29,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.7,
+              ),
+            ),
+
+            const SizedBox(height: 5),
+
+            const Text(
+              'Chào mừng bạn quay lại',
+              style: TextStyle(
+                color: _mutedText,
+                fontSize: 15,
+              ),
+            ),
+
+            const SizedBox(height: 32),
+
+            const Text(
+              'Email',
+              style: TextStyle(
+                color: _darkText,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            TextFormField(
+              controller: _emailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [
+                AutofillHints.email,
+              ],
+              decoration: _inputDecoration(
+                hint: 'ten@email.com',
+                icon: Icons.email_outlined,
+              ),
+              validator: Validators.email,
+            ),
+
+            const SizedBox(height: 22),
+
+            const Text(
+              'Mật khẩu',
+              style: TextStyle(
+                color: _darkText,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            TextFormField(
+              controller: _passCtrl,
+              obscureText: _obscure,
+              textInputAction: TextInputAction.done,
+              onFieldSubmitted: (_) => _submit(),
+              autofillHints: const [
+                AutofillHints.password,
+              ],
+              decoration: _inputDecoration(
+                hint: 'Nhập mật khẩu',
+                icon: Icons.lock_outline,
+                suffix: IconButton(
+                  icon: Icon(
+                    _obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    color: _mutedText,
+                  ),
+                  onPressed: () {
+                    setState(() {
+                      _obscure = !_obscure;
+                    });
+                  },
+                ),
+              ),
+              validator: Validators.password,
+            ),
+
+            const SizedBox(height: 30),
+
+            SizedBox(
+              height: 58,
+              child: FilledButton(
+                onPressed: _loading ? null : _submit,
+                style: FilledButton.styleFrom(
+                  backgroundColor: _primaryBlue,
+                  disabledBackgroundColor: _primaryBlue.withValues(
+                    alpha: 0.6,
+                  ),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                child: _loading
+                    ? const SizedBox(
+                        width: 23,
+                        height: 23,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2.5,
+                        ),
+                      )
+                    : const Text(
+                        'Đăng nhập',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+              ),
+            ),
+
+            const SizedBox(height: 24),
+
+            Center(
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                children: [
+                  const Text(
+                    'Chưa có tài khoản? ',
+                    style: TextStyle(
+                      color: _mutedText,
+                      fontSize: 15,
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: _loading ? null : _openRegister,
+                    child: const Text(
+                      'Đăng ký',
+                      style: TextStyle(
+                        color: _primaryBlue,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // GIAO DIỆN CHÍNH
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-
     return Scaffold(
+      backgroundColor: _primaryBlue,
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: 420,
-              ),
-              child: Form(
-                key: _formKey,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: constraints.maxHeight,
+                ),
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Icon(
-                      Icons.local_parking,
-                      size: 72,
-                      color: cs.primary,
-                    ),
+                    _buildHeader(),
 
-                    const SizedBox(height: 8),
-
-                    Text(
-                      'Đăng nhập',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context)
-                          .textTheme
-                          .headlineMedium,
-                    ),
-
-                    const SizedBox(height: 8),
-
-                    Text(
-                      'Bãi xe thông minh',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodyMedium,
-                    ),
-
-                    const SizedBox(height: 28),
-
-                    TextFormField(
-                      controller: _emailCtrl,
-                      keyboardType: TextInputType.emailAddress,
-                      textInputAction: TextInputAction.next,
-                      autofillHints: const [
-                        AutofillHints.email,
-                      ],
-                      decoration: const InputDecoration(
-                        labelText: 'Email',
-                        prefixIcon: Icon(
-                          Icons.email_outlined,
-                        ),
-                      ),
-                      validator: Validators.email,
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    TextFormField(
-                      controller: _passCtrl,
-                      obscureText: _obscure,
-                      textInputAction: TextInputAction.done,
-                      onFieldSubmitted: (_) => _submit(),
-                      autofillHints: const [
-                        AutofillHints.password,
-                      ],
-                      decoration: InputDecoration(
-                        labelText: 'Mật khẩu',
-                        prefixIcon: const Icon(
-                          Icons.lock_outline,
-                        ),
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _obscure
-                                ? Icons.visibility
-                                : Icons.visibility_off,
-                          ),
-                          onPressed: () {
-                            setState(() {
-                              _obscure = !_obscure;
-                            });
-                          },
-                        ),
-                      ),
-                      validator: Validators.password,
-                    ),
-
-                    const SizedBox(height: 24),
-
-                    FilledButton(
-                      onPressed: _loading ? null : _submit,
-                      child: _loading
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Text('Đăng nhập'),
-                    ),
-
-                    const SizedBox(height: 8),
-
-                    TextButton(
-                      onPressed:
-                          _loading ? null : _openRegister,
-                      child: const Text(
-                        'Chưa có tài khoản? Đăng ký',
-                      ),
+                    Transform.translate(
+                      offset: const Offset(0, -1),
+                      child: _buildLoginForm(),
                     ),
                   ],
                 ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
