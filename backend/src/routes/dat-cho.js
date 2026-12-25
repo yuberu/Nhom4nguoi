@@ -7,17 +7,19 @@ const router = express.Router();
 
 router.use(xacThuc);
 
-const PRICE_PER_HOUR = Number(
-    process.env.PARKING_PRICE_PER_HOUR || 5000
-);
+const PRICE_PER_HOUR = Number(process.env.PARKING_PRICE_PER_HOUR || 5000);
+const DEFAULT_CAPACITY = Number(process.env.PARKING_DEFAULT_CAPACITY || 50);
+const PAYMENT_EXPIRE_MINUTES = Number(process.env.PAYMENT_EXPIRE_MINUTES || 30);
+const MAX_PENDING_PER_USER = Number(process.env.MAX_PENDING_BOOKINGS || 3);
 
-const DEFAULT_CAPACITY = Number(
-    process.env.PARKING_DEFAULT_CAPACITY || 50
-);
-
-const PAYMENT_EXPIRE_MINUTES = Number(
-    process.env.PAYMENT_EXPIRE_MINUTES || 30
-);
+// Đơn đang chiếm chỗ: chưa hủy, và (đã thanh toán HOẶC còn hạn thanh toán).
+const DANG_CHIEM_CHO_SQL = `
+    trang_thai <> 'da_huy'
+    AND (
+        trang_thai_thanh_toan = 'da_thanh_toan'
+        OR han_thanh_toan > NOW()
+    )
+`;
 
 function taoMaThanhToan() {
     return (
@@ -31,8 +33,55 @@ function layUserId(req) {
     return Number(req.nguoiDung?.id);
 }
 
-async function layChiTietDatCho(client, bookingId, userId) {
-    const result = await client.query(
+function laIdHopLe(value) {
+    return Number.isInteger(value) && value > 0;
+}
+
+function baoIdKhongHopLe(res) {
+    return res.status(400).json({
+        thanh_cong: false,
+        loi: 'ID không hợp lệ',
+    });
+}
+
+// NUMERIC của Postgres trả về dạng chuỗi ("5000.00") -> ép sang số
+// để Flutter parse không bị lỗi String/num.
+function chuanHoa(row) {
+    if (!row) return row;
+
+    return {
+        ...row,
+        gia_moi_gio:
+            row.gia_moi_gio == null ? null : Number(row.gia_moi_gio),
+        tong_tien: row.tong_tien == null ? null : Number(row.tong_tien),
+    };
+}
+
+async function rollbackAnToan(client) {
+    try {
+        await client.query('ROLLBACK');
+    } catch (_) {
+        // connection có thể đã đứt, bỏ qua
+    }
+}
+
+// Đơn chưa thanh toán và quá hạn -> chuyển sang đã hủy
+// để app không hiển thị "đã xác nhận" mãi mãi.
+async function huyDonHetHan(db) {
+    await db.query(
+        `
+        UPDATE dat_cho
+        SET trang_thai = 'da_huy'
+        WHERE trang_thai <> 'da_huy'
+          AND trang_thai_thanh_toan = 'chua_thanh_toan'
+          AND han_thanh_toan IS NOT NULL
+          AND han_thanh_toan <= NOW()
+        `
+    );
+}
+
+async function layChiTietDatCho(db, bookingId, userId) {
+    const result = await db.query(
         `
         SELECT
             dc.*,
@@ -49,7 +98,7 @@ async function layChiTietDatCho(client, bookingId, userId) {
         [bookingId, userId]
     );
 
-    return result.rows[0] ?? null;
+    return chuanHoa(result.rows[0] ?? null);
 }
 
 // =========================================
@@ -59,6 +108,8 @@ async function layChiTietDatCho(client, bookingId, userId) {
 router.get('/', async (req, res) => {
     try {
         const userId = layUserId(req);
+
+        await huyDonHetHan(pool);
 
         const result = await pool.query(
             `
@@ -79,7 +130,7 @@ router.get('/', async (req, res) => {
 
         return res.json({
             thanh_cong: true,
-            du_lieu: result.rows,
+            du_lieu: result.rows.map(chuanHoa),
         });
     } catch (error) {
         console.error('Lỗi lấy danh sách đặt chỗ:', error);
@@ -92,48 +143,36 @@ router.get('/', async (req, res) => {
 });
 
 // =========================================
-// 2. TẠO ĐẶT CHỖ - TỰ ĐỘNG XÁC NHẬN
+// 2. TẠO ĐẶT CHỖ
 // =========================================
 
 router.post('/', async (req, res) => {
+    const userId = layUserId(req);
+    const lotId = Number(req.body.baiXeId ?? req.body.bai_xe_id);
+    const vehicleId = Number(req.body.xeId ?? req.body.xe_id);
+    const hours = Number(req.body.soGio ?? req.body.so_gio);
+
+    if (
+        !laIdHopLe(userId) ||
+        !laIdHopLe(lotId) ||
+        !laIdHopLe(vehicleId) ||
+        !Number.isInteger(hours) ||
+        hours < 1 ||
+        hours > 72
+    ) {
+        return res.status(400).json({
+            thanh_cong: false,
+            loi: 'Thông tin đặt chỗ không hợp lệ',
+        });
+    }
+
     const client = await pool.connect();
 
     try {
-        const userId = layUserId(req);
-
-        const lotId = Number(
-            req.body.baiXeId ?? req.body.bai_xe_id
-        );
-
-        const vehicleId = Number(
-            req.body.xeId ?? req.body.xe_id
-        );
-
-        const hours = Number(
-            req.body.soGio ?? req.body.so_gio
-        );
-
-        if (
-            !Number.isInteger(userId) ||
-            userId <= 0 ||
-            !Number.isInteger(lotId) ||
-            lotId <= 0 ||
-            !Number.isInteger(vehicleId) ||
-            vehicleId <= 0 ||
-            !Number.isInteger(hours) ||
-            hours < 1 ||
-            hours > 72
-        ) {
-            return res.status(400).json({
-                thanh_cong: false,
-                loi: 'Thông tin đặt chỗ không hợp lệ',
-            });
-        }
-
         await client.query('BEGIN');
 
-        // Khóa bãi xe để tránh hai khách cùng chiếm một chỗ
-        // trong hai giao dịch đồng thời.
+        // Khóa bãi xe: các giao dịch đặt chỗ cùng bãi sẽ xếp hàng,
+        // tránh hai khách cùng chiếm chỗ cuối cùng.
         const lotResult = await client.query(
             `
             SELECT id, ten, gia_moi_gio, suc_chua
@@ -155,7 +194,7 @@ router.post('/', async (req, res) => {
 
         const lot = lotResult.rows[0];
 
-        // Kiểm tra xe thuộc người đang đăng nhập.
+        // Xe phải thuộc người đang đăng nhập.
         const vehicleResult = await client.query(
             `
             SELECT id
@@ -175,41 +214,73 @@ router.post('/', async (req, res) => {
             });
         }
 
+        // Dọn các đơn quá hạn thanh toán trước khi tính chỗ trống.
+        await huyDonHetHan(client);
+
         const start = new Date();
-        const end = new Date(
-            start.getTime() + hours * 60 * 60 * 1000
+        const end = new Date(start.getTime() + hours * 60 * 60 * 1000);
+
+        // Một xe không được đặt hai đơn trùng giờ.
+        const trungXe = await client.query(
+            `
+            SELECT 1
+            FROM dat_cho
+            WHERE xe_id = $1
+              AND ${DANG_CHIEM_CHO_SQL}
+              AND thoi_gian_bat_dau < $3
+              AND thoi_gian_ket_thuc > $2
+            LIMIT 1
+            `,
+            [vehicleId, start.toISOString(), end.toISOString()]
         );
 
-        const capacity = Number(
-            lot.suc_chua || DEFAULT_CAPACITY
+        if (trungXe.rows.length > 0) {
+            await client.query('ROLLBACK');
+
+            return res.status(409).json({
+                thanh_cong: false,
+                loi: 'Xe này đã có đặt chỗ trong khoảng thời gian này',
+            });
+        }
+
+        // Giới hạn số đơn đang chờ thanh toán để tránh giữ chỗ ảo.
+        const pendingResult = await client.query(
+            `
+            SELECT COUNT(*)::INTEGER AS so_don
+            FROM dat_cho
+            WHERE nguoi_dung_id = $1
+              AND trang_thai <> 'da_huy'
+              AND trang_thai_thanh_toan = 'chua_thanh_toan'
+              AND han_thanh_toan > NOW()
+            `,
+            [userId]
         );
 
-        // Đếm các đơn có khoảng thời gian bị trùng.
-        // Đơn đã hết hạn thanh toán không còn chiếm chỗ.
+        if (pendingResult.rows[0].so_don >= MAX_PENDING_PER_USER) {
+            await client.query('ROLLBACK');
+
+            return res.status(429).json({
+                thanh_cong: false,
+                loi: 'Bạn có quá nhiều đơn chưa thanh toán. Hãy thanh toán hoặc hủy bớt.',
+            });
+        }
+
+        // Kiểm tra sức chứa của bãi trong khoảng thời gian này.
+        const capacity = Number(lot.suc_chua || DEFAULT_CAPACITY);
+
         const occupiedResult = await client.query(
             `
             SELECT COUNT(*)::INTEGER AS so_cho_da_dat
             FROM dat_cho
             WHERE bai_xe_id = $1
-              AND trang_thai <> 'da_huy'
+              AND ${DANG_CHIEM_CHO_SQL}
               AND thoi_gian_bat_dau < $3
               AND thoi_gian_ket_thuc > $2
-              AND (
-                  COALESCE(
-                      trang_thai_thanh_toan,
-                      'da_thanh_toan'
-                  ) = 'da_thanh_toan'
-                  OR han_thanh_toan > NOW()
-              )
             `,
             [lotId, start.toISOString(), end.toISOString()]
         );
 
-        const occupied = Number(
-            occupiedResult.rows[0].so_cho_da_dat
-        );
-
-        if (occupied >= capacity) {
+        if (occupiedResult.rows[0].so_cho_da_dat >= capacity) {
             await client.query('ROLLBACK');
 
             return res.status(409).json({
@@ -220,11 +291,8 @@ router.post('/', async (req, res) => {
 
         const price = Number(lot.gia_moi_gio || PRICE_PER_HOUR);
         const total = price * hours;
-
         const paymentCode = taoMaThanhToan();
 
-        // Tự động xác nhận chỗ ngay khi còn sức chứa.
-        // Thanh toán vẫn đang chờ.
         const insertResult = await client.query(
             `
             INSERT INTO dat_cho (
@@ -263,11 +331,9 @@ router.post('/', async (req, res) => {
             ]
         );
 
-        const bookingId = insertResult.rows[0].id;
-
         const booking = await layChiTietDatCho(
             client,
-            bookingId,
+            insertResult.rows[0].id,
             userId
         );
 
@@ -279,7 +345,7 @@ router.post('/', async (req, res) => {
             du_lieu: booking,
         });
     } catch (error) {
-        await client.query('ROLLBACK');
+        await rollbackAnToan(client);
 
         console.error('Lỗi tạo đặt chỗ:', error);
 
@@ -301,11 +367,11 @@ router.get('/:id', async (req, res) => {
         const userId = layUserId(req);
         const bookingId = Number(req.params.id);
 
-        const booking = await layChiTietDatCho(
-            pool,
-            bookingId,
-            userId
-        );
+        if (!laIdHopLe(bookingId)) return baoIdKhongHopLe(res);
+
+        await huyDonHetHan(pool);
+
+        const booking = await layChiTietDatCho(pool, bookingId, userId);
 
         if (!booking) {
             return res.status(404).json({
@@ -329,7 +395,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // =========================================
-// 4. TẠO QR THANH TOÁN
+// 4. TẠO QR THANH TOÁN (SePay)
 // =========================================
 
 router.post('/:id/thanh-toan', async (req, res) => {
@@ -337,11 +403,11 @@ router.post('/:id/thanh-toan', async (req, res) => {
         const userId = layUserId(req);
         const bookingId = Number(req.params.id);
 
+        if (!laIdHopLe(bookingId)) return baoIdKhongHopLe(res);
+
         const result = await pool.query(
             `
-            SELECT
-                dc.*,
-                bx.ten AS ten_bai_xe
+            SELECT dc.*, bx.ten AS ten_bai_xe
             FROM dat_cho dc
             JOIN bai_xe bx ON bx.id = dc.bai_xe_id
             WHERE dc.id = $1
@@ -357,23 +423,21 @@ router.post('/:id/thanh-toan', async (req, res) => {
             });
         }
 
-        const booking = result.rows[0];
+        const booking = chuanHoa(result.rows[0]);
 
-        if (booking.trang_thai === 'da_huy') {
-            return res.status(400).json({
-                thanh_cong: false,
-                loi: 'Đặt chỗ đã bị hủy',
-            });
-        }
-
-        if (
-            booking.trang_thai_thanh_toan === 'da_thanh_toan'
-        ) {
+        if (booking.trang_thai_thanh_toan === 'da_thanh_toan') {
             return res.json({
                 thanh_cong: true,
                 da_thanh_toan: true,
                 thong_bao: 'Đơn hàng đã được thanh toán',
                 du_lieu: booking,
+            });
+        }
+
+        if (booking.trang_thai === 'da_huy') {
+            return res.status(400).json({
+                thanh_cong: false,
+                loi: 'Đặt chỗ đã bị hủy hoặc hết hạn thanh toán',
             });
         }
 
@@ -400,22 +464,21 @@ router.post('/:id/thanh-toan', async (req, res) => {
         const params = new URLSearchParams({
             acc: account,
             bank,
-            amount: String(booking.tong_tien),
+            amount: String(Math.round(booking.tong_tien)),
             des: booking.ma_thanh_toan,
         });
 
-        const qrUrl = `https://vietqr.app/img?${params.toString()}`;
+        const qrUrl = `https://qr.sepay.vn/img?${params.toString()}`;
 
         return res.json({
             thanh_cong: true,
             du_lieu: {
                 dat_cho_id: booking.id,
-                tong_tien: Number(booking.tong_tien),
+                tong_tien: booking.tong_tien,
                 ma_thanh_toan: booking.ma_thanh_toan,
                 qr_url: qrUrl,
                 han_thanh_toan: booking.han_thanh_toan,
-                trang_thai_thanh_toan:
-                    booking.trang_thai_thanh_toan,
+                trang_thai_thanh_toan: booking.trang_thai_thanh_toan,
             },
         });
     } catch (error) {
@@ -436,6 +499,8 @@ router.get('/:id/thanh-toan', async (req, res) => {
     try {
         const userId = layUserId(req);
         const bookingId = Number(req.params.id);
+
+        if (!laIdHopLe(bookingId)) return baoIdKhongHopLe(res);
 
         const result = await pool.query(
             `
@@ -462,7 +527,7 @@ router.get('/:id/thanh-toan', async (req, res) => {
 
         return res.json({
             thanh_cong: true,
-            du_lieu: result.rows[0],
+            du_lieu: chuanHoa(result.rows[0]),
         });
     } catch (error) {
         console.error('Lỗi kiểm tra thanh toán:', error);
@@ -483,6 +548,8 @@ router.put('/:id/huy', async (req, res) => {
         const userId = layUserId(req);
         const bookingId = Number(req.params.id);
 
+        if (!laIdHopLe(bookingId)) return baoIdKhongHopLe(res);
+
         const result = await pool.query(
             `
             UPDATE dat_cho
@@ -490,10 +557,7 @@ router.put('/:id/huy', async (req, res) => {
             WHERE id = $1
               AND nguoi_dung_id = $2
               AND trang_thai <> 'da_huy'
-              AND COALESCE(
-                  trang_thai_thanh_toan,
-                  'chua_thanh_toan'
-              ) <> 'da_thanh_toan'
+              AND trang_thai_thanh_toan <> 'da_thanh_toan'
             RETURNING *
             `,
             [bookingId, userId]
@@ -509,7 +573,7 @@ router.put('/:id/huy', async (req, res) => {
         return res.json({
             thanh_cong: true,
             thong_bao: 'Hủy đặt chỗ thành công',
-            du_lieu: result.rows[0],
+            du_lieu: chuanHoa(result.rows[0]),
         });
     } catch (error) {
         console.error('Lỗi hủy đặt chỗ:', error);

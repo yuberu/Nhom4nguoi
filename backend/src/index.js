@@ -9,6 +9,7 @@ import datChoRoutes from './routes/dat-cho.js';
 import luotGuiRoutes from './routes/luot-gui.js';
 import veThangRouter from './routes/ve-thang.js';
 import xeRoutes from './routes/xe.js';
+import sepayWebhookRouter from './routes/sepayWebhook.js';
 dotenv.config();
 
 const app = express();
@@ -24,7 +25,7 @@ app.use('/api/dat-cho', datChoRoutes);
 app.use('/api/luot-gui', luotGuiRoutes);
 app.use('/api/ve-thang', veThangRouter);
 app.use('/api/xe', xeRoutes);
-
+app.use('/api/webhooks/sepay', sepayWebhookRouter);
 // Trang kiểm tra Backend
 app.get('/', (req, res) => {
   res.json({
