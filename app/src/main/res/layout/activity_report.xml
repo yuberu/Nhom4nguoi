@@ -1,142 +1,104 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F5F6FA"
-    android:padding="16dp">
+    android:background="@drawable/bg_app_wallpaper"
+    android:orientation="vertical">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
+        android:background="#9907192C"
         android:orientation="vertical">
 
-        <!-- Tiêu đề -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Báo cáo &amp; Thống kê Hệ thống"
-            android:textSize="18sp"
-            android:textStyle="bold"
-            android:textColor="#2C3E50"
-            android:layout_marginBottom="16dp"/>
-
-        <!-- Hàng thẻ thống kê tổng quan -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="56dp"
+            android:background="#CC1F77B4"
+            android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:layout_marginBottom="16dp">
+            android:paddingHorizontal="10dp">
 
-            <androidx.cardview.widget.CardView
+            <Button
+                android:id="@+id/btnBackReport"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:backgroundTint="#33000000"
+                android:text="← QUAY LẠI"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
                 android:layout_width="0dp"
-                android:layout_height="100dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:layout_marginRight="8dp"
-                app:cardCornerRadius="8dp"
-                app:cardElevation="2dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:orientation="vertical"
-                    android:gravity="center"
-                    android:padding="8dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Tổng doanh thu"
-                        android:textColor="#7F8C8D"
-                        android:textSize="12sp"/>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="4,850,000 đ"
-                        android:textColor="#27AE60"
-                        android:textSize="16sp"
-                        android:textStyle="bold"
-                        android:layout_marginTop="4dp"/>
-                </LinearLayout>
-            </androidx.cardview.widget.CardView>
-
-            <androidx.cardview.widget.CardView
-                android:layout_width="0dp"
-                android:layout_height="100dp"
-                android:layout_weight="1"
-                android:layout_marginLeft="8dp"
-                app:cardCornerRadius="8dp"
-                app:cardElevation="2dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:orientation="vertical"
-                    android:gravity="center"
-                    android:padding="8dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Tổng lượt xe ra vào"
-                        android:textColor="#7F8C8D"
-                        android:textSize="12sp"/>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="142 lượt"
-                        android:textColor="#2980B9"
-                        android:textSize="16sp"
-                        android:textStyle="bold"
-                        android:layout_marginTop="4dp"/>
-                </LinearLayout>
-            </androidx.cardview.widget.CardView>
+                android:text="BÁO CÁO GMV (T2 - CN)"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Khung mô phỏng biểu đồ trực quan -->
-        <androidx.cardview.widget.CardView
+        <ScrollView
             android:layout_width="match_parent"
-            android:layout_height="260dp"
-            android:layout_marginBottom="16dp"
-            app:cardCornerRadius="8dp"
-            app:cardElevation="2dp">
+            android:layout_height="match_parent"
+            android:fillViewport="true">
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="16dp"
-                android:gravity="center">
+                android:padding="12dp">
 
                 <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Biểu đồ lượt xe gửi theo các ngày trong tuần"
-                    android:textSize="14sp"
-                    android:textStyle="bold"
-                    android:textColor="#2C3E50"
-                    android:layout_marginBottom="24dp"/>
-
-                <!-- Thanh biểu đồ cột mô phỏng trực quan -->
-                <LinearLayout
+                    android:id="@+id/tvReportSummary"
                     android:layout_width="match_parent"
-                    android:layout_height="160dp"
-                    android:orientation="horizontal"
-                    android:gravity="bottom|center"
-                    android:paddingHorizontal="12dp">
+                    android:layout_height="wrap_content"
+                    android:background="#E00B2239"
+                    android:padding="12dp"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
 
-                    <View android:layout_width="18dp" android:layout_height="70dp" android:background="#2980B9" android:layout_marginHorizontal="6dp"/>
-                    <View android:layout_width="18dp" android:layout_height="110dp" android:background="#2980B9" android:layout_marginHorizontal="6dp"/>
-                    <View android:layout_width="18dp" android:layout_height="90dp" android:background="#2980B9" android:layout_marginHorizontal="6dp"/>
-                    <View android:layout_width="18dp" android:layout_height="130dp" android:background="#27AE60" android:layout_marginHorizontal="6dp"/>
-                    <View android:layout_width="18dp" android:layout_height="100dp" android:background="#2980B9" android:layout_marginHorizontal="6dp"/>
-                    <View android:layout_width="18dp" android:layout_height="140dp" android:background="#27AE60" android:layout_marginHorizontal="6dp"/>
-                    <View android:layout_width="18dp" android:layout_height="120dp" android:background="#2980B9" android:layout_marginHorizontal="6dp"/>
-                </LinearLayout>
+                <!-- BIỂU ĐỒ 1: ĐƯỜNG DOANH THU TUẦN NÀY (SÁNG VÀNG THỨ HÔM NAY) -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="1. BIỂU ĐỒ DOANH THU TUẦN NÀY (Vàng = Hôm nay)"
+                    android:textColor="#FDE047"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/boxLineChart"
+                    android:layout_width="match_parent"
+                    android:layout_height="210dp"
+                    android:layout_marginTop="6dp"
+                    android:background="#E60B2239"
+                    android:orientation="vertical"
+                    android:padding="10dp" />
+
+                <!-- BIỂU ĐỒ 2: CỘT SO SÁNH TUẦN NÀY VS TUẦN TRƯỚC -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="2. SO SÁNH TUẦN NÀY vs TUẦN TRƯỚC (T2 - CN)"
+                    android:textColor="#7CE8FF"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/boxCompareChart"
+                    android:layout_width="match_parent"
+                    android:layout_height="240dp"
+                    android:layout_marginTop="6dp"
+                    android:background="#E60B2239"
+                    android:orientation="vertical"
+                    android:padding="10dp" />
             </LinearLayout>
-        </androidx.cardview.widget.CardView>
-
+        </ScrollView>
     </LinearLayout>
-</ScrollView>
+</LinearLayout>

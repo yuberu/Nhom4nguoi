@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/drawer_dashboard" android:title="Tổng quan" />
+    <item android:id="@+id/drawer_map" android:title="Sơ đồ bãi" />
+    <item android:id="@+id/drawer_qr" android:title="Quét QR" />
+    <item android:id="@+id/drawer_vehicles" android:title="Xe trong bãi" />
+    <item android:id="@+id/drawer_tickets" android:title="Vé tháng" />
+    <item android:id="@+id/drawer_reports" android:title="Báo cáo GMV" />
+    <item android:id="@+id/drawer_audit" android:title="Nhật ký" />
+    <item android:id="@+id/drawer_staff" android:title="Nhân sự" />
+    <item android:id="@+id/drawer_pricing" android:title="Bảng giá" />
+    <item android:id="@+id/drawer_logout" android:title="Đăng xuất" />
+</menu>
