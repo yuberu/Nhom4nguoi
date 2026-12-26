@@ -1,14 +1,12 @@
-
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../core/api_client.dart';
-import '../core/format.dart';
 import '../models/booking.dart';
 import '../services/parking_service.dart';
-import '../widgets/snack.dart';
 
 class PaymentScreen extends StatefulWidget {
   const PaymentScreen({
@@ -25,22 +23,24 @@ class PaymentScreen extends StatefulWidget {
 class _PaymentScreenState extends State<PaymentScreen> {
   final ParkingService _service = ParkingService();
 
+  Uint8List? _qrBytes;
+  num? _amount;
   Timer? _timer;
 
-  String? _qrUrl;
-  String? _paymentCode;
-  String? _error;
-  String? _qrError;
-
   bool _loading = true;
-  bool _qrLoading = true;
-  bool _paid = false;
   bool _checking = false;
+  bool _paid = false;
+
+  String? _error;
+  String _status = 'CHO_THANH_TOAN';
+
+  int get _bookingId =>
+      int.tryParse('${widget.booking.id}') ?? 0;
 
   @override
   void initState() {
     super.initState();
-    _createQr();
+    _initialize();
   }
 
   @override
@@ -50,93 +50,90 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 
   // =========================================
-  // TẠO MÃ THANH TOÁN
+  // KHỞI TẠO THANH TOÁN
   // =========================================
 
-  Future<void> _createQr() async {
-    _timer?.cancel();
+  Future<void> _initialize() async {
+    await _checkPaymentStatus();
 
-    if (!mounted) return;
+    if (!mounted || _paid) return;
+
+    await _loadQr();
+
+    if (!mounted || _paid) return;
+
+    _startPolling();
+  }
+
+  // =========================================
+  // TẠO MÃ QR
+  // =========================================
+
+  Future<void> _loadQr() async {
+    if (_bookingId <= 0) {
+      if (!mounted) return;
+
+      setState(() {
+        _loading = false;
+        _error = 'Mã đặt chỗ không hợp lệ.';
+      });
+
+      return;
+    }
 
     setState(() {
       _loading = true;
-      _qrLoading = true;
       _error = null;
-      _qrError = null;
-      _qrUrl = null;
-      _paymentCode = null;
-      _paid = false;
     });
 
     try {
-      final data = await _service.createPayment(
-        widget.booking.id,
+      final payment =
+          await _service.createPayment(_bookingId);
+
+      String base64Image =
+          payment['anh_qr']?.toString() ?? '';
+
+      if (base64Image.contains(',')) {
+        base64Image = base64Image.split(',').last;
+      }
+
+      if (base64Image.isEmpty) {
+        throw const FormatException();
+      }
+
+      final bytes = base64Decode(base64Image);
+
+      final amount = num.tryParse(
+        payment['tong_tien']?.toString() ?? '',
       );
 
-      if (!mounted) return;
-
-      final paymentStatus =
-          data['trang_thai_thanh_toan']?.toString();
-
-      final isPaid = data['da_thanh_toan'] == true ||
-          paymentStatus == 'da_thanh_toan';
-
-      if (isPaid) {
-        setState(() {
-          _paid = true;
-          _loading = false;
-        });
-        return;
-      }
-
-      final rawQrUrl =
-          data['qr_url'] ?? data['qrUrl'];
-
-      final rawPaymentCode =
-          data['ma_thanh_toan'] ?? data['paymentCode'];
-
-      final qrUrl = rawQrUrl?.toString().trim();
-
-      if (qrUrl != null && qrUrl.isNotEmpty) {
-        final uri = Uri.tryParse(qrUrl);
-
-        if (uri != null &&
-            (uri.scheme == 'https' || uri.scheme == 'http') &&
-            uri.host.isNotEmpty) {
-          _qrUrl = qrUrl;
-        } else {
-          _qrError = 'Đường dẫn ảnh QR không hợp lệ.';
-        }
-      } else {
-        _qrError = 'Backend không trả về đường dẫn ảnh QR.';
-      }
+      if (!mounted || _paid) return;
 
       setState(() {
-        _paymentCode = rawPaymentCode?.toString();
-        _loading = false;
-        _qrLoading = _qrUrl != null;
+        _qrBytes = bytes;
+        _amount = amount;
+        _error = null;
       });
-
-      debugPrint('PAYMENT RESPONSE: $data');
-      debugPrint('QR URL: $_qrUrl');
-
-      _startChecking();
     } on ApiException catch (e) {
-      if (!mounted) return;
-
-      setState(() {
-        _error = e.message;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-
-      debugPrint('CREATE PAYMENT ERROR: $e');
-
-      setState(() {
-        _error = 'Không thể tạo mã QR thanh toán: $e';
-        _loading = false;
-      });
+      if (mounted && !_paid) {
+        setState(() => _error = e.message);
+      }
+    } on FormatException {
+      if (mounted && !_paid) {
+        setState(() {
+          _error = 'Dữ liệu mã QR không hợp lệ.';
+        });
+      }
+    } catch (_) {
+      if (mounted && !_paid) {
+        setState(() {
+          _error = 'Không thể tải mã QR.';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -144,74 +141,89 @@ class _PaymentScreenState extends State<PaymentScreen> {
   // TỰ ĐỘNG KIỂM TRA THANH TOÁN
   // =========================================
 
-  void _startChecking() {
+  void _startPolling() {
     _timer?.cancel();
 
     _timer = Timer.periodic(
       const Duration(seconds: 5),
-      (_) => _checkPayment(),
+      (_) => _checkPaymentStatus(),
     );
   }
 
-  Future<void> _checkPayment() async {
-    if (_checking || _paid || !mounted) return;
+  Future<void> _checkPaymentStatus() async {
+    if (_checking || _paid || _bookingId <= 0) {
+      return;
+    }
 
     _checking = true;
 
     try {
-      final data = await _service.getPaymentStatus(
-        widget.booking.id,
-      );
+      final result =
+          await _service.getPaymentStatus(_bookingId);
 
-      if (!mounted) return;
+      final data = result['data'] is Map
+          ? Map<String, dynamic>.from(result['data'])
+          : result;
 
       final status =
-          data['trang_thai_thanh_toan']?.toString();
+          (data['trang_thai'] ?? data['trangThai'] ?? '')
+              .toString()
+              .toUpperCase();
 
-      if (status == 'da_thanh_toan' ||
-          data['da_thanh_toan'] == true) {
+      if (!mounted || status.isEmpty) return;
+
+      setState(() {
+        _status = status;
+      });
+
+      if (status == 'DA_THANH_TOAN' ||
+          status == 'DANG_GUI' ||
+          status == 'HOAN_THANH') {
         _timer?.cancel();
 
         setState(() {
           _paid = true;
+          _loading = false;
         });
+      } else if (status == 'DA_HUY') {
+        _timer?.cancel();
 
-        showSnack(
-          context,
-          'Thanh toán thành công!',
-        );
+        setState(() {
+          _loading = false;
+          _error = 'Đơn đặt chỗ đã bị hủy.';
+        });
       }
-    } on ApiException catch (e) {
-      debugPrint('CHECK PAYMENT ERROR: ${e.message}');
-    } catch (e) {
-      debugPrint('CHECK PAYMENT ERROR: $e');
+    } catch (_) {
+      // Lỗi mạng tạm thời: tiếp tục kiểm tra ở lần sau.
     } finally {
       _checking = false;
     }
   }
 
   // =========================================
-  // SAO CHÉP MÃ THANH TOÁN
+  // ĐỊNH DẠNG
   // =========================================
 
-  Future<void> _copyPaymentCode() async {
-    final code = _paymentCode;
+  String _formatPrice(num value) {
+    return value.round().toString().replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (_) => '.',
+    );
+  }
 
-    if (code == null || code.isEmpty) {
-      showSnack(context, 'Không có mã thanh toán.');
-      return;
+  String _statusText() {
+    switch (_status) {
+      case 'DA_THANH_TOAN':
+        return 'Đã thanh toán';
+      case 'DANG_GUI':
+        return 'Đang gửi xe';
+      case 'HOAN_THANH':
+        return 'Hoàn thành';
+      case 'DA_HUY':
+        return 'Đã hủy';
+      default:
+        return 'Chờ thanh toán';
     }
-
-    await Clipboard.setData(
-      ClipboardData(text: code),
-    );
-
-    if (!mounted) return;
-
-    showSnack(
-      context,
-      'Đã sao chép mã thanh toán.',
-    );
   }
 
   // =========================================
@@ -220,249 +232,194 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final booking = widget.booking;
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Thanh toán VietQR'),
+        title: const Text('Thanh toán'),
+        centerTitle: true,
+        automaticallyImplyLeading: !_paid,
       ),
-      body: _loading
-          ? const Center(
-              child: CircularProgressIndicator(),
-            )
-          : _buildBody(booking),
+      body: SafeArea(
+        child: _paid
+            ? _buildSuccess(theme)
+            : _buildPayment(theme),
+      ),
+      bottomNavigationBar:
+          _paid ? _buildFinishButton() : null,
     );
   }
 
-  Widget _buildBody(Booking booking) {
-    if (_error != null) {
-      return _buildError();
-    }
+  Widget _buildPayment(ThemeData theme) {
+    final cs = theme.colorScheme;
 
-    if (_paid) {
-      return _buildSuccess(booking);
-    }
-
-    return RefreshIndicator(
-      onRefresh: _createQr,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(20),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildBookingCard(booking),
+          Icon(
+            Icons.qr_code_scanner,
+            size: 52,
+            color: cs.primary,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Thanh toán QR',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Quét mã QR bằng ứng dụng ngân hàng.',
+            textAlign: TextAlign.center,
+          ),
           const SizedBox(height: 24),
 
-          // ẢNH QR
-          _buildQrCard(),
-
-          const SizedBox(height: 16),
-
-          const Text(
-            'Mở ứng dụng ngân hàng và quét mã QR để thanh toán.',
-            textAlign: TextAlign.center,
-          ),
-
-          const SizedBox(height: 20),
-
-          _buildPaymentInformation(),
-
-          const SizedBox(height: 20),
-
-          OutlinedButton.icon(
-            onPressed: _checking ? null : _checkPayment,
-            icon: _checking
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                    ),
-                  )
-                : const Icon(Icons.refresh),
-            label: const Text('Kiểm tra thanh toán'),
-          ),
-
-          const SizedBox(height: 12),
-
-          TextButton.icon(
-            onPressed: _createQr,
-            icon: const Icon(Icons.qr_code),
-            label: const Text('Tạo lại mã QR'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // =========================================
-  // THÔNG TIN ĐẶT CHỖ
-  // =========================================
-
-  Widget _buildBookingCard(Booking booking) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          children: [
-            Text(
-              booking.lotName,
-              style: Theme.of(context).textTheme.titleLarge,
+          // Thông tin đơn hàng
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(20),
             ),
-            const SizedBox(height: 8),
-            Text(
-              '${booking.plate} · ${booking.hours} giờ',
-            ),
-            const SizedBox(height: 16),
-            Text(
-              formatVnd(booking.totalPrice),
-              style: Theme.of(context)
-                  .textTheme
-                  .headlineMedium
-                  ?.copyWith(
-                    fontWeight: FontWeight.bold,
+            child: Column(
+              children: [
+                _infoRow('Mã đơn', '#$_bookingId'),
+                const Divider(height: 24),
+                _infoRow('Trạng thái', _statusText()),
+                if (_amount != null) ...[
+                  const Divider(height: 24),
+                  _infoRow(
+                    'Tổng tiền',
+                    '${_formatPrice(_amount!)} đ',
                   ),
+                ],
+              ],
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 24),
+
+          // Mã QR
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: cs.outlineVariant,
+              ),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              children: [
+                if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.all(60),
+                    child: CircularProgressIndicator(),
+                  )
+                else if (_error != null) ...[
+                  Icon(
+                    Icons.error_outline,
+                    size: 48,
+                    color: cs.error,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    textAlign: TextAlign.center,
+                  ),
+                  if (_status != 'DA_HUY') ...[
+                    const SizedBox(height: 12),
+                    FilledButton.tonalIcon(
+                      onPressed: _loadQr,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Thử lại'),
+                    ),
+                  ],
+                ] else if (_qrBytes != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.memory(
+                      _qrBytes!,
+                      width: 240,
+                      height: 240,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) {
+                        return const Text(
+                          'Không thể hiển thị ảnh QR.',
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Mã QR thanh toán SePay',
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Trạng thái chờ thanh toán
+          if (_error == null && !_loading)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: cs.secondaryContainer,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                children: [
+                  const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Đang chờ thanh toán...',
+                    style: TextStyle(
+                      color: cs.onSecondaryContainer,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Hệ thống sẽ tự động xác nhận sau khi '
+                    'nhận được thông báo từ SePay. '
+                    'Bạn không cần xác nhận thủ công.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: cs.onSecondaryContainer,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
 
-  // =========================================
-  // HIỂN THỊ ẢNH QR
-  // =========================================
-
-  Widget _buildQrCard() {
-    return Center(
-      child: Container(
-        width: 300,
-        height: 300,
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.06),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: _buildQrContent(),
-      ),
-    );
-  }
-
-  Widget _buildQrContent() {
-    if (_qrUrl == null || _qrUrl!.isEmpty) {
-      return _buildQrError(
-        _qrError ?? 'Không tìm thấy đường dẫn ảnh QR.',
-      );
-    }
-
-    return Image.network(
-      _qrUrl!,
-      width: 260,
-      height: 260,
-      fit: BoxFit.contain,
-      loadingBuilder: (context, child, loadingProgress) {
-        if (loadingProgress == null) {
-          return child;
-        }
-
-        return const Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 12),
-              Text('Đang tải mã QR...'),
-            ],
-          ),
-        );
-      },
-      errorBuilder: (context, error, stackTrace) {
-        debugPrint('QR IMAGE ERROR: $error');
-        debugPrint('QR IMAGE URL: $_qrUrl');
-
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !_qrLoading) return;
-
-          if (mounted) {
-            setState(() {
-              _qrLoading = false;
-              _qrError = error.toString();
-            });
-          }
-        });
-
-        return _buildQrError(
-          'Không tải được ảnh QR.\n'
-          'Vui lòng kiểm tra kết nối hoặc đường dẫn QR.',
-        );
-      },
-    );
-  }
-
-  Widget _buildQrError(String message) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.qr_code_2,
-            size: 55,
-            color: Colors.grey,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            message,
-            textAlign: TextAlign.center,
+  Widget _infoRow(String label, String value) {
+    return Row(
+      children: [
+        Expanded(child: Text(label)),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
             style: const TextStyle(
-              fontSize: 12,
-              color: Colors.black87,
+              fontWeight: FontWeight.bold,
             ),
           ),
-          const SizedBox(height: 12),
-          TextButton.icon(
-            onPressed: _createQr,
-            icon: const Icon(Icons.refresh),
-            label: const Text('Thử tải lại'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // =========================================
-  // THÔNG TIN THANH TOÁN
-  // =========================================
-
-  Widget _buildPaymentInformation() {
-    return Card(
-      child: Column(
-        children: [
-          ListTile(
-            title: const Text('Mã thanh toán'),
-            subtitle: Text(
-              _paymentCode ?? 'Chưa có mã thanh toán',
-            ),
-            trailing: IconButton(
-              icon: const Icon(Icons.copy),
-              onPressed: _copyPaymentCode,
-            ),
-          ),
-          const Divider(height: 1),
-          const ListTile(
-            leading: Icon(Icons.sync),
-            title: Text('Đang chờ ngân hàng xác nhận'),
-            subtitle: Text(
-              'Ứng dụng tự động cập nhật khi nhận được tiền.',
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -470,7 +427,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
   // THANH TOÁN THÀNH CÔNG
   // =========================================
 
-  Widget _buildSuccess(Booking booking) {
+  Widget _buildSuccess(ThemeData theme) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -479,28 +436,27 @@ class _PaymentScreenState extends State<PaymentScreen> {
           children: [
             const Icon(
               Icons.check_circle,
+              size: 100,
               color: Colors.green,
-              size: 76,
             ),
-            const SizedBox(height: 16),
-            const Text(
+            const SizedBox(height: 24),
+            Text(
               'Thanh toán thành công!',
-              style: TextStyle(
-                fontSize: 22,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             Text(
-              'Đơn đặt chỗ #${booking.id} đã được thanh toán.',
+              'Đơn đặt chỗ #$_bookingId đã được '
+              'thanh toán thành công.',
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 24),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(context, true);
-              },
-              child: const Text('Hoàn tất'),
+            const SizedBox(height: 8),
+            const Text(
+              'Cảm ơn bạn đã sử dụng dịch vụ.',
+              textAlign: TextAlign.center,
             ),
           ],
         ),
@@ -508,42 +464,17 @@ class _PaymentScreenState extends State<PaymentScreen> {
     );
   }
 
-  // =========================================
-  // LỖI TẠO THANH TOÁN
-  // =========================================
-
-  Widget _buildError() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.error_outline,
-              size: 55,
-              color: Colors.red,
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Không thể tạo thanh toán',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _error ?? 'Vui lòng thử lại.',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: _createQr,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Thử lại'),
-            ),
-          ],
+  Widget _buildFinishButton() {
+    return SafeArea(
+      minimum: const EdgeInsets.all(24),
+      child: SizedBox(
+        height: 54,
+        child: FilledButton.icon(
+          onPressed: () {
+            Navigator.pop(context);
+          },
+          icon: const Icon(Icons.arrow_back),
+          label: const Text('Hoàn tất'),
         ),
       ),
     );

@@ -1,4 +1,3 @@
-
 import 'json_utils.dart';
 
 class Vehicle {
@@ -21,20 +20,85 @@ class Vehicle {
 
   String get typeLabel => type == car ? 'Ô tô' : 'Xe máy';
 
-  // Đọc dữ liệu JSON từ Backend
-  factory Vehicle.fromJson(Map<String, dynamic> json) {
-    final loaiXe = toStr(json['loai_xe']) ?? '';
+  // =========================================
+  // CHUYỂN LOẠI XE TỪ BACKEND SANG FLUTTER
+  // =========================================
 
+  static String _fromApiType(dynamic value) {
+    final type = (value?.toString() ?? '')
+        .trim()
+        .toUpperCase();
+
+    switch (type) {
+      case 'O_TO':
+      case 'Ô TÔ':
+      case 'CAR':
+        return car;
+
+      case 'XE_MAY':
+      case 'XE MÁY':
+      case 'MOTORBIKE':
+      case 'MOTORCYCLE':
+        return motorbike;
+
+      default:
+        return motorbike;
+    }
+  }
+
+  // =========================================
+  // CHUYỂN LOẠI XE TỪ FLUTTER SANG BACKEND
+  // =========================================
+
+  static String _toApiType(String type) {
+    if (type == car) {
+      return 'O_TO';
+    }
+
+    return 'XE_MAY';
+  }
+
+  // =========================================
+  // ĐỌC DỮ LIỆU TỪ BACKEND
+  // =========================================
+
+  factory Vehicle.fromJson(Map<String, dynamic> json) {
     return Vehicle(
       id: toInt(json['id']),
-      plate: toStr(json['bien_so_xe']) ?? '',
-      type: loaiXe == car ? car : motorbike,
-      brand: toStr(json['ten_xe']) ?? '',
-      color: toStr(json['mau_xe']),
+
+      plate: toStr(
+            json['bien_so'] ??
+                json['bienSo'] ??
+                json['bien_so_xe'] ??
+                json['plate'],
+          ) ??
+          '',
+
+      type: _fromApiType(
+        json['loai_xe'] ??
+            json['loaiXe'] ??
+            json['type'],
+      ),
+
+      brand: toStr(
+            json['ten_xe'] ??
+                json['tenXe'] ??
+                json['brand'],
+          ) ??
+          '',
+
+      color: toStr(
+        json['mau_xe'] ??
+            json['mauXe'] ??
+            json['color'],
+      ),
     );
   }
 
-  // Chuyển dữ liệu Flutter thành JSON gửi Backend
+  // =========================================
+  // TẠO DỮ LIỆU GỬI BACKEND
+  // =========================================
+
   static Map<String, dynamic> toPayload({
     required String plate,
     required String type,
@@ -42,10 +106,9 @@ class Vehicle {
     String? color,
   }) {
     return {
-      'bien_so_xe': plate,
-      'ten_xe': brand,
-      'loai_xe': type,
-      'mau_xe': color,
+      'bienSo': plate.trim().toUpperCase(),
+      'loaiXe': _toApiType(type),
+      'tenXe': brand.trim(),
     };
   }
 }

@@ -155,7 +155,7 @@ class _LotsTabState extends State<LotsTab> {
                     });
                   },
                   decoration: InputDecoration(
-                    hintText: 'Tìm bãi xe gần bạn...',
+                    hintText: 'Tìm theo tên hoặc địa chỉ...',
                     hintStyle: TextStyle(
                       color: Colors.grey.shade500,
                       fontSize: 14,
@@ -192,7 +192,7 @@ class _LotsTabState extends State<LotsTab> {
                 children: [
                   const Expanded(
                     child: Text(
-                      'Bãi xe gần bạn',
+                      'Danh sách bãi xe',
                       style: TextStyle(
                         fontSize: 19,
                         fontWeight: FontWeight.bold,
@@ -297,24 +297,7 @@ class _LotCard extends StatelessWidget {
           padding: const EdgeInsets.all(13),
           child: Row(
             children: [
-              // Biểu tượng bãi xe
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEEF0FF),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                alignment: Alignment.center,
-                child: const Text(
-                  'P',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF4B559D),
-                  ),
-                ),
-              ),
+              _LotImage(imageUrl: lot.imageUrl),
 
               const SizedBox(width: 12),
 
@@ -348,24 +331,32 @@ class _LotCard extends StatelessWidget {
 
                     const SizedBox(height: 8),
 
-                    // Nhãn mở chi tiết
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE8F7F0),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Text(
-                        'Xem thông tin bãi xe',
-                        style: TextStyle(
-                          color: Color(0xFF21845C),
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${_formatPrice(lot.hourlyPrice)} đ/giờ',
+                            style: const TextStyle(
+                              color: Color(0xFF21845C),
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                         ),
-                      ),
+                        const Icon(
+                          Icons.directions_car_outlined,
+                          size: 15,
+                          color: Color(0xFF5964A8),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${lot.capacity} chỗ',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -381,6 +372,60 @@ class _LotCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+String _formatPrice(double price) {
+  final digits = price.round().toString();
+  return digits.replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+(?!\d))'),
+    (_) => '.',
+  );
+}
+
+class _LotImage extends StatelessWidget {
+  const _LotImage({required this.imageUrl});
+
+  final String imageUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = Uri.tryParse(imageUrl.trim());
+    final valid = uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.isNotEmpty;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: SizedBox(
+        width: 72,
+        height: 72,
+        child: valid
+            ? Image.network(
+                imageUrl.trim(),
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const _LotImagePlaceholder(),
+              )
+            : const _LotImagePlaceholder(),
+      ),
+    );
+  }
+}
+
+class _LotImagePlaceholder extends StatelessWidget {
+  const _LotImagePlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: const Color(0xFFEEF0FF),
+      alignment: Alignment.center,
+      child: const Icon(
+        Icons.local_parking,
+        color: Color(0xFF4B559D),
+        size: 30,
       ),
     );
   }
