@@ -1,20 +1,64 @@
+import 'package:path/path.dart';
+import 'package:sqflite/sqflite.dart';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-
-/// Quản lý JWT Token bằng bộ nhớ bảo mật.
+/// Quản lý JWT Token bằng SQLite.
 class TokenStorage {
   TokenStorage._();
 
-  static const FlutterSecureStorage _storage =
-      FlutterSecureStorage();
+  static Database? _database;
 
-  static const String _key = 'auth_token';
+  static const String _databaseName = 'parking_client.db';
+  static const String _tableName = 'auth_token';
+  static const int _tokenId = 1;
+
+  /// Khởi tạo cơ sở dữ liệu.
+  static Future<Database> get _db async {
+    if (_database != null) {
+      return _database!;
+    }
+
+    final databasePath = await getDatabasesPath();
+
+    final path = join(
+      databasePath,
+      _databaseName,
+    );
+
+    _database = await openDatabase(
+      path,
+      version: 1,
+      onCreate: (db, version) async {
+        await db.execute('''
+          CREATE TABLE $_tableName (
+            id INTEGER PRIMARY KEY,
+            token TEXT NOT NULL
+          )
+        ''');
+      },
+    );
+
+    return _database!;
+  }
 
   /// Đọc JWT.
   static Future<String?> read() async {
-    final token = await _storage.read(key: _key);
+    final db = await _db;
 
-    if (token == null || token.trim().isEmpty) {
+    final result = await db.query(
+      _tableName,
+      columns: ['token'],
+      where: 'id = ?',
+      whereArgs: [_tokenId],
+      limit: 1,
+    );
+
+    if (result.isEmpty) {
+      return null;
+    }
+
+    final token = result.first['token'] as String;
+
+    if (token.trim().isEmpty) {
       return null;
     }
 
@@ -31,15 +75,27 @@ class TokenStorage {
       );
     }
 
-    await _storage.write(
-      key: _key,
-      value: value,
+    final db = await _db;
+
+    await db.insert(
+      _tableName,
+      {
+        'id': _tokenId,
+        'token': value,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 
-  /// Xóa JWT khi đăng xuất hoặc phiên hết hạn.
+  /// Xóa JWT khi đăng xuất.
   static Future<void> clear() async {
-    await _storage.delete(key: _key);
+    final db = await _db;
+
+    await db.delete(
+      _tableName,
+      where: 'id = ?',
+      whereArgs: [_tokenId],
+    );
   }
 
   /// Kiểm tra đã có JWT hay chưa.
