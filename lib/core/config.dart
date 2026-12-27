@@ -1,20 +1,37 @@
-import 'package:flutter/foundation.dart';
-
 class AppConfig {
   AppConfig._();
 
-  static const String _envUrl = String.fromEnvironment('API_URL');
-  static const String _prodUrl = 'https://<ten-app>.onrender.com/api';
+  // =========================================
+  // CẤU HÌNH API
+  // =========================================
+
+  static const String _envUrl =
+      String.fromEnvironment('API_URL');
+
+  // API Render chính thức của nhóm
+  static const String _prodUrl =
+      'https://bai-giu-xe.onrender.com/api';
+
+  // =========================================
+  // API BASE URL
+  // =========================================
 
   static String get baseUrl {
-    if (_envUrl.isNotEmpty) return _envUrl;          // luôn ưu tiên --dart-define
-    if (kReleaseMode) return _prodUrl;               // bản release → Render
-    if (kIsWeb) return 'http://localhost:3000/api';  // dev trên Chrome
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:3000/api';             // dev trên Android emulator
+    // Ưu tiên URL truyền khi chạy Flutter
+    // bằng --dart-define=API_URL=...
+    if (_envUrl.trim().isNotEmpty) {
+      return _envUrl.trim();
     }
-    return 'http://localhost:3000/api';              // iOS simulator, desktop
+
+    // Mặc định dùng Render trên tất cả thiết bị
+    return _prodUrl;
   }
 
-  static const Duration timeout = Duration(seconds: 60);
+  // =========================================
+  // TIMEOUT
+  // =========================================
+
+  // Render Free có thể mất thời gian khởi động
+  static const Duration timeout =
+      Duration(seconds: 60);
 }

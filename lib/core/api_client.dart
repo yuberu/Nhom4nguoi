@@ -11,7 +11,10 @@ import 'token_storage.dart';
 // =========================================
 
 class ApiException implements Exception {
-  ApiException(this.message, {this.statusCode});
+  ApiException(
+    this.message, {
+    this.statusCode,
+  });
 
   final String message;
   final int? statusCode;
@@ -79,9 +82,16 @@ class ApiClient {
     String path, {
     Map<String, dynamic>? body,
   }) async {
-    final uri = Uri.parse('${AppConfig.baseUrl}$path');
+    final uri = Uri.parse(
+      '${AppConfig.baseUrl}$path',
+    );
 
-    final token = await TokenStorage.read();
+    final isAuthRequest = _isAuthRequest(path);
+
+    // Không gửi token cũ khi đăng nhập hoặc đăng ký.
+    final token = isAuthRequest
+        ? null
+        : await TokenStorage.read();
 
     final hasToken =
         token != null && token.trim().isNotEmpty;
@@ -97,10 +107,6 @@ class ApiClient {
         body == null ? null : jsonEncode(body);
 
     final http.Response response;
-
-    // =========================================
-    // SEND HTTP REQUEST
-    // =========================================
 
     try {
       final Future<http.Response> request;
@@ -156,18 +162,13 @@ class ApiClient {
     } on TimeoutException {
       throw ApiException(
         'Máy chủ phản hồi quá lâu. '
+        'Render có thể đang khởi động lại. '
         'Vui lòng thử lại sau.',
       );
     } on http.ClientException {
       throw ApiException(
         'Không thể kết nối máy chủ. '
         'Hãy kiểm tra kết nối mạng.',
-      );
-    } catch (e) {
-      if (e is ApiException) rethrow;
-
-      throw ApiException(
-        'Đã xảy ra lỗi khi kết nối máy chủ.',
       );
     }
 
@@ -179,11 +180,9 @@ class ApiClient {
 
     if (response.bodyBytes.isNotEmpty) {
       try {
-        final responseText = utf8.decode(
-          response.bodyBytes,
+        data = jsonDecode(
+          utf8.decode(response.bodyBytes),
         );
-
-        data = jsonDecode(responseText);
       } on FormatException {
         data = null;
       }
@@ -194,9 +193,7 @@ class ApiClient {
     // =========================================
 
     if (response.statusCode == 401) {
-      final isAuthRequest = _isAuthRequest(path);
-
-      if (hasToken && !isAuthRequest) {
+      if (hasToken) {
         await _expireSession();
       }
 
@@ -224,6 +221,18 @@ class ApiClient {
       );
     }
 
+    // =========================================
+    // INVALID SUCCESS RESPONSE
+    // =========================================
+
+    if (response.bodyBytes.isNotEmpty &&
+        data == null) {
+      throw ApiException(
+        'Máy chủ không trả về dữ liệu JSON hợp lệ.',
+        statusCode: response.statusCode,
+      );
+    }
+
     return data;
   }
 
@@ -237,20 +246,8 @@ class ApiClient {
         .first
         .replaceAll(RegExp(r'/$'), '');
 
-    const authPaths = <String>{
-      '/auth/login',
-      '/auth/register',
-      '/auth/dang-nhap',
-      '/auth/dang-ky',
-      '/auth/quen-mat-khau',
-      '/auth/xac-minh-otp',
-      '/auth/dat-lai-mat-khau',
-      '/auth/reset-password',
-      '/auth/forgot-password',
-      '/auth/verify-otp',
-    };
-
-    return authPaths.contains(cleanPath);
+    return cleanPath == '/auth/login' ||
+        cleanPath == '/auth/register';
   }
 
   // =========================================

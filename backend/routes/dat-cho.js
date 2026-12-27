@@ -1,588 +1,92 @@
-import express from 'express';
-import { randomBytes } from 'node:crypto';
-import pool from '../config/database.js';
-import { xacThuc } from '../middleware/authMiddleware.js';
-
-const router = express.Router();
+const router = require('express').Router();
+const { query, giaoDich } = require('../db');
+const { xacThuc } = require('../middleware/auth');
+const { HttpError, boc, layId, batBuocSoNguyen, batBuocThoiGian } = require('../utils/http');
 
 router.use(xacThuc);
 
-// =========================================
-// HÀM HỖ TRỢ
-// =========================================
+const TRANG_THAI = ['da_dat', 'da_huy', 'het_han', 'hoan_thanh'];
 
-function layNguoiDungId(req) {
-  return (
-    req.nguoiDung?.id ??
-    req.nguoiDung?.nguoiDungId ??
-    req.nguoiDung?.userId
+// GET /api/dat-cho?trang_thai=da_dat - khách thấy của mình, nhân viên/admin thấy tất cả
+router.get('/', boc(async (req, res) => {
+  const { id, vai_tro: vaiTro } = req.nguoiDung;
+  const params = [];
+  const dieuKien = [];
+  if (vaiTro === 'khach_hang') {
+    params.push(id);
+    dieuKien.push(`dc.nguoi_dung_id = $${params.length}`);
+  }
+  if (req.query.trang_thai) {
+    if (!TRANG_THAI.includes(req.query.trang_thai)) throw new HttpError(400, `trang_thai chỉ nhận: ${TRANG_THAI.join(', ')}`);
+    params.push(req.query.trang_thai);
+    dieuKien.push(`dc.trang_thai = $${params.length}`);
+  }
+  const where = dieuKien.length ? `WHERE ${dieuKien.join(' AND ')}` : '';
+  const { rows } = await query(
+    `SELECT dc.id, dc.bat_dau, dc.het_han, dc.trang_thai, dc.tao_luc,
+            x.bien_so, cd.ma_cho, b.ten AS ten_bai, nd.ho_ten AS khach
+       FROM dat_cho dc
+       JOIN xe x ON x.id = dc.xe_id
+       JOIN cho_do cd ON cd.id = dc.cho_do_id
+       JOIN bai_xe b ON b.id = cd.bai_xe_id
+       JOIN nguoi_dung nd ON nd.id = dc.nguoi_dung_id
+       ${where}
+      ORDER BY dc.id DESC`,
+    params,
   );
-}
+  res.json(rows);
+}));
 
-function layIdDatCho(req) {
-  const id = Number(req.params.id);
+// POST /api/dat-cho - đặt chỗ (giao dịch: khóa chỗ đỗ để 2 người không đặt trùng)
+router.post('/', boc(async (req, res) => {
+  const { id, vai_tro: vaiTro } = req.nguoiDung;
+  const xeId = batBuocSoNguyen(req.body.xe_id, 'xe_id');
+  const choId = batBuocSoNguyen(req.body.cho_do_id, 'cho_do_id');
+  const batDau = batBuocThoiGian(req.body.bat_dau, 'bat_dau');
+  const hetHan = batBuocThoiGian(req.body.het_han, 'het_han');
+  if (hetHan <= batDau) throw new HttpError(400, 'het_han phải sau bat_dau');
 
-  if (!Number.isSafeInteger(id) || id <= 0) {
-    return null;
-  }
+  const datCho = await giaoDich(async (client) => {
+    const xe = (await client.query('SELECT id, nguoi_dung_id, loai_xe FROM xe WHERE id = $1', [xeId])).rows[0];
+    if (!xe) throw new HttpError(404, 'Không tìm thấy xe');
+    if (vaiTro === 'khach_hang' && xe.nguoi_dung_id !== id) throw new HttpError(403, 'Đây không phải xe của bạn');
 
-  return id;
-}
+    const cho = (await client.query(
+      'SELECT id, loai_xe, trang_thai FROM cho_do WHERE id = $1 FOR UPDATE', [choId],
+    )).rows[0];
+    if (!cho) throw new HttpError(404, 'Không tìm thấy chỗ đỗ');
+    if (cho.loai_xe !== xe.loai_xe) throw new HttpError(400, 'Chỗ đỗ không phù hợp loại xe');
+    if (cho.trang_thai !== 'trong') throw new HttpError(409, 'Chỗ đỗ này không còn trống');
 
-function ghiLoi(tieuDe, error) {
-  console.error(tieuDe);
-  console.error('Message:', error.message);
-  console.error('Code:', error.code);
-  console.error('Detail:', error.detail);
-  console.error('Constraint:', error.constraint);
-}
-
-function taoMaThanhToan() {
-  return 'BX' + randomBytes(6).toString('hex').toUpperCase();
-}
-
-function kiemTraDangNhap(req, res) {
-  const nguoiDungId = layNguoiDungId(req);
-
-  if (!nguoiDungId) {
-    res.status(401).json({
-      thanhCong: false,
-      thongBao: 'Vui lòng đăng nhập.',
-    });
-
-    return null;
-  }
-
-  return nguoiDungId;
-}
-
-function kiemTraId(req, res) {
-  const id = layIdDatCho(req);
-
-  if (!id) {
-    res.status(400).json({
-      thanhCong: false,
-      thongBao: 'ID đơn đặt chỗ không hợp lệ.',
-    });
-
-    return null;
-  }
-
-  return id;
-}
-
-function traLoiLoi(res, error, tieuDe, thongBao) {
-  ghiLoi(tieuDe, error);
-
-  return res.status(500).json({
-    thanhCong: false,
-    thongBao,
+    const { rows } = await client.query(
+      `INSERT INTO dat_cho (nguoi_dung_id, xe_id, cho_do_id, bat_dau, het_han)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, xe_id, cho_do_id, bat_dau, het_han, trang_thai`,
+      [xe.nguoi_dung_id, xeId, choId, batDau, hetHan],
+    );
+    await client.query("UPDATE cho_do SET trang_thai = 'da_dat' WHERE id = $1", [choId]);
+    return rows[0];
   });
-}
+  res.status(201).json(datCho);
+}));
 
-// =========================================
-// LẤY CHI TIẾT ĐƠN THUỘC NGƯỜI DÙNG
-// =========================================
+// PATCH /api/dat-cho/:id/huy - hủy đặt chỗ, trả chỗ về trống
+router.patch('/:id/huy', boc(async (req, res) => {
+  const datChoId = layId(req);
+  const { id, vai_tro: vaiTro } = req.nguoiDung;
+  const ketQua = await giaoDich(async (client) => {
+    const dc = (await client.query('SELECT * FROM dat_cho WHERE id = $1 FOR UPDATE', [datChoId])).rows[0];
+    if (!dc) throw new HttpError(404, 'Không tìm thấy đặt chỗ');
+    if (vaiTro === 'khach_hang' && dc.nguoi_dung_id !== id) throw new HttpError(403, 'Đây không phải đặt chỗ của bạn');
+    if (dc.trang_thai !== 'da_dat') throw new HttpError(409, 'Đặt chỗ này không thể hủy nữa');
 
-async function layDatCho(id, nguoiDungId) {
-  const result = await pool.query(
-    `
-    SELECT
-      dc.*,
-      bx.ten_bai,
-      bx.dia_chi,
-      bx.hinh_anh,
-      bx.gia_gio,
-      x.bien_so,
-      x.ten_xe,
-      x.loai_xe
-    FROM dat_cho dc
-    JOIN bai_xe bx ON dc.bai_xe_id = bx.id
-    JOIN xe x ON dc.xe_id = x.id
-    WHERE dc.id = $1
-      AND dc.nguoi_dung_id = $2
-    `,
-    [id, nguoiDungId],
-  );
-
-  return result.rows[0] ?? null;
-}
-
-// =========================================
-// GET: DANH SÁCH ĐẶT CHỖ
-// =========================================
-
-router.get('/', async (req, res) => {
-  try {
-    const nguoiDungId = kiemTraDangNhap(req, res);
-    if (!nguoiDungId) return;
-
-    const result = await pool.query(
-      `
-      SELECT
-        dc.*,
-        bx.ten_bai,
-        bx.dia_chi,
-        bx.hinh_anh,
-        bx.gia_gio,
-        x.bien_so,
-        x.ten_xe,
-        x.loai_xe
-      FROM dat_cho dc
-      JOIN bai_xe bx ON dc.bai_xe_id = bx.id
-      JOIN xe x ON dc.xe_id = x.id
-      WHERE dc.nguoi_dung_id = $1
-      ORDER BY dc.ngay_tao DESC, dc.id DESC
-      `,
-      [nguoiDungId],
+    const { rows } = await client.query(
+      "UPDATE dat_cho SET trang_thai = 'da_huy' WHERE id = $1 RETURNING id, trang_thai", [datChoId],
     );
+    await client.query("UPDATE cho_do SET trang_thai = 'trong' WHERE id = $1 AND trang_thai = 'da_dat'", [dc.cho_do_id]);
+    return rows[0];
+  });
+  res.json(ketQua);
+}));
 
-    return res.status(200).json({
-      thanhCong: true,
-      thongBao: 'Lấy danh sách đặt chỗ thành công.',
-      data: result.rows,
-    });
-  } catch (error) {
-    return traLoiLoi(
-      res,
-      error,
-      'Lỗi lấy danh sách đặt chỗ:',
-      'Không thể lấy danh sách đặt chỗ.',
-    );
-  }
-});
-
-// =========================================
-// GET: CHI TIẾT ĐẶT CHỖ
-// =========================================
-
-router.get('/:id', async (req, res) => {
-  try {
-    const nguoiDungId = kiemTraDangNhap(req, res);
-    if (!nguoiDungId) return;
-
-    const id = kiemTraId(req, res);
-    if (!id) return;
-
-    const datCho = await layDatCho(id, nguoiDungId);
-
-    if (!datCho) {
-      return res.status(404).json({
-        thanhCong: false,
-        thongBao: 'Không tìm thấy đơn đặt chỗ.',
-      });
-    }
-
-    return res.status(200).json({
-      thanhCong: true,
-      thongBao: 'Lấy chi tiết đặt chỗ thành công.',
-      data: datCho,
-    });
-  } catch (error) {
-    return traLoiLoi(
-      res,
-      error,
-      'Lỗi lấy chi tiết đặt chỗ:',
-      'Không thể lấy chi tiết đặt chỗ.',
-    );
-  }
-});
-
-// =========================================
-// POST: TẠO ĐƠN ĐẶT CHỖ
-// =========================================
-
-router.post('/', async (req, res) => {
-  try {
-    const nguoiDungId = kiemTraDangNhap(req, res);
-    if (!nguoiDungId) return;
-
-    const { baiXeId, xeId, soGio } = req.body ?? {};
-
-    const idBaiXe = Number(baiXeId);
-    const idXe = Number(xeId);
-    const gioDat = Number(soGio);
-
-    if (
-      !Number.isSafeInteger(idBaiXe) ||
-      idBaiXe <= 0 ||
-      !Number.isSafeInteger(idXe) ||
-      idXe <= 0 ||
-      !Number.isInteger(gioDat) ||
-      gioDat < 1 ||
-      gioDat > 24
-    ) {
-      return res.status(400).json({
-        thanhCong: false,
-        thongBao:
-          'Vui lòng chọn bãi xe, phương tiện và số giờ từ 1 đến 24.',
-      });
-    }
-
-    // Kiểm tra bãi xe
-    const baiXeResult = await pool.query(
-      `
-      SELECT
-        id,
-        ten_bai,
-        dia_chi,
-        hinh_anh,
-        gia_gio,
-        trang_thai
-      FROM bai_xe
-      WHERE id = $1
-      `,
-      [idBaiXe],
-    );
-
-    if (baiXeResult.rows.length === 0) {
-      return res.status(404).json({
-        thanhCong: false,
-        thongBao: 'Bãi xe không tồn tại.',
-      });
-    }
-
-    const baiXe = baiXeResult.rows[0];
-
-    if (baiXe.trang_thai !== 'HOAT_DONG') {
-      return res.status(400).json({
-        thanhCong: false,
-        thongBao: 'Bãi xe hiện không hoạt động.',
-      });
-    }
-
-    if (
-      baiXe.gia_gio === null ||
-      !Number.isFinite(Number(baiXe.gia_gio)) ||
-      Number(baiXe.gia_gio) <= 0
-    ) {
-      return res.status(400).json({
-        thanhCong: false,
-        thongBao: 'Giá bãi xe không hợp lệ.',
-      });
-    }
-
-    // Kiểm tra xe thuộc tài khoản đang đăng nhập
-    const xeResult = await pool.query(
-      `
-      SELECT id, bien_so, ten_xe, loai_xe
-      FROM xe
-      WHERE id = $1
-        AND nguoi_dung_id = $2
-      `,
-      [idXe, nguoiDungId],
-    );
-
-    if (xeResult.rows.length === 0) {
-      return res.status(404).json({
-        thanhCong: false,
-        thongBao:
-          'Xe không tồn tại hoặc không thuộc tài khoản của bạn.',
-      });
-    }
-
-    const xe = xeResult.rows[0];
-
-    // Tạo đơn đặt chỗ
-    const datChoResult = await pool.query(
-      `
-      INSERT INTO dat_cho (
-        nguoi_dung_id,
-        bai_xe_id,
-        xe_id,
-        so_gio,
-        thoi_gian_bat_dau,
-        thoi_gian_ket_thuc,
-        tong_tien,
-        trang_thai
-      )
-      VALUES (
-        $1,
-        $2,
-        $3,
-        $4::integer,
-        NOW(),
-        NOW() + ($4::integer * INTERVAL '1 hour'),
-        $5::numeric * $4::numeric,
-        'CHO_THANH_TOAN'
-      )
-      RETURNING *
-      `,
-      [
-        nguoiDungId,
-        idBaiXe,
-        idXe,
-        gioDat,
-        baiXe.gia_gio,
-      ],
-    );
-
-    return res.status(201).json({
-      thanhCong: true,
-      thongBao: 'Tạo đơn đặt chỗ thành công.',
-      data: {
-        ...datChoResult.rows[0],
-        ten_bai: baiXe.ten_bai,
-        dia_chi: baiXe.dia_chi,
-        hinh_anh: baiXe.hinh_anh,
-        gia_gio: baiXe.gia_gio,
-        bien_so: xe.bien_so,
-        ten_xe: xe.ten_xe,
-        loai_xe: xe.loai_xe,
-      },
-    });
-  } catch (error) {
-    return traLoiLoi(
-      res,
-      error,
-      'Lỗi tạo đơn đặt chỗ:',
-      'Không thể tạo đơn đặt chỗ. Vui lòng thử lại.',
-    );
-  }
-});
-
-// =========================================
-// POST: TẠO QR THANH TOÁN MBBANK
-// =========================================
-
-router.post('/:id/tao-qr', async (req, res) => {
-  try {
-    const nguoiDungId = kiemTraDangNhap(req, res);
-    if (!nguoiDungId) return;
-
-    const id = kiemTraId(req, res);
-    if (!id) return;
-
-    const datCho = await layDatCho(id, nguoiDungId);
-
-    if (!datCho) {
-      return res.status(404).json({
-        thanhCong: false,
-        thongBao: 'Không tìm thấy đơn đặt chỗ.',
-      });
-    }
-
-    if (datCho.trang_thai !== 'CHO_THANH_TOAN') {
-      return res.status(400).json({
-        thanhCong: false,
-        thongBao: 'Đơn này không còn chờ thanh toán.',
-      });
-    }
-
-    // Lấy thông tin tài khoản từ .env
-    const soTaiKhoan =
-      process.env.SEPAY_ACCOUNT_NUMBER?.trim();
-
-    const nganHang =
-      process.env.SEPAY_BANK?.trim();
-
-    if (!soTaiKhoan || !nganHang) {
-      return res.status(500).json({
-        thanhCong: false,
-        thongBao: 'Chưa cấu hình tài khoản thanh toán.',
-      });
-    }
-
-    const soTien = Number(datCho.tong_tien);
-
-    if (
-      !Number.isSafeInteger(soTien) ||
-      soTien <= 0
-    ) {
-      return res.status(400).json({
-        thanhCong: false,
-        thongBao: 'Số tiền thanh toán không hợp lệ.',
-      });
-    }
-
-    // Mỗi đơn có một mã riêng.
-    // Gọi lại API vẫn giữ nguyên mã cũ.
-    const maMoi = taoMaThanhToan();
-
-    const maResult = await pool.query(
-      `
-      UPDATE dat_cho
-      SET ma_thanh_toan =
-        COALESCE(ma_thanh_toan, $1)
-      WHERE id = $2
-        AND nguoi_dung_id = $3
-        AND trang_thai = 'CHO_THANH_TOAN'
-      RETURNING ma_thanh_toan
-      `,
-      [maMoi, id, nguoiDungId],
-    );
-
-    if (maResult.rowCount === 0) {
-      return res.status(409).json({
-        thanhCong: false,
-        thongBao: 'Đơn không còn chờ thanh toán.',
-      });
-    }
-
-    const maThanhToan =
-      maResult.rows[0].ma_thanh_toan;
-
-    // Tạo URL ảnh QR SePay
-    const qrUrl = new URL(
-      'https://qr.sepay.vn/img',
-    );
-
-    qrUrl.searchParams.set('acc', soTaiKhoan);
-    qrUrl.searchParams.set('bank', nganHang);
-    qrUrl.searchParams.set('amount', String(soTien));
-    qrUrl.searchParams.set('des', maThanhToan);
-
-    // Tải ảnh QR để tương thích Flutter hiện tại
-    const response = await fetch(qrUrl, {
-      signal: AbortSignal.timeout(10000),
-    });
-
-    if (!response.ok) {
-      throw new Error(
-        `Không thể lấy QR. HTTP ${response.status}`,
-      );
-    }
-
-    const contentType =
-      response.headers.get('content-type');
-
-    if (!contentType?.startsWith('image/')) {
-      throw new Error('Phản hồi QR không phải ảnh.');
-    }
-
-    const buffer = Buffer.from(
-      await response.arrayBuffer(),
-    );
-
-    const anhQR =
-      `data:${contentType};base64,` +
-      buffer.toString('base64');
-
-    return res.status(200).json({
-      thanhCong: true,
-      thongBao: 'Tạo mã QR MBBank thành công.',
-      data: {
-        dat_cho_id: datCho.id,
-        ma_dat_cho: datCho.ma_dat_cho,
-        ma_thanh_toan: maThanhToan,
-        tong_tien: soTien,
-        trang_thai: datCho.trang_thai,
-        phuong_thuc: 'SEPAY_MBBANK',
-        anh_qr: anhQR,
-      },
-    });
-  } catch (error) {
-    return traLoiLoi(
-      res,
-      error,
-      'Lỗi tạo mã QR SePay:',
-      'Không thể tạo mã QR thanh toán.',
-    );
-  }
-});
-
-// =========================================
-// GET: KIỂM TRA TRẠNG THÁI THANH TOÁN
-// =========================================
-
-router.get('/:id/trang-thai', async (req, res) => {
-  try {
-    const nguoiDungId = kiemTraDangNhap(req, res);
-    if (!nguoiDungId) return;
-
-    const id = kiemTraId(req, res);
-    if (!id) return;
-
-    const datCho = await layDatCho(id, nguoiDungId);
-
-    if (!datCho) {
-      return res.status(404).json({
-        thanhCong: false,
-        thongBao: 'Không tìm thấy đơn đặt chỗ.',
-      });
-    }
-
-    return res.status(200).json({
-      thanhCong: true,
-      thongBao: 'Lấy trạng thái thanh toán thành công.',
-      data: {
-        dat_cho_id: datCho.id,
-        ma_dat_cho: datCho.ma_dat_cho,
-        ma_thanh_toan: datCho.ma_thanh_toan,
-        tong_tien: Number(datCho.tong_tien),
-        trang_thai: datCho.trang_thai,
-        da_thanh_toan: [
-          'DA_THANH_TOAN',
-          'DANG_GUI',
-          'HOAN_THANH',
-        ].includes(datCho.trang_thai),
-      },
-    });
-  } catch (error) {
-    return traLoiLoi(
-      res,
-      error,
-      'Lỗi kiểm tra thanh toán:',
-      'Không thể kiểm tra trạng thái thanh toán.',
-    );
-  }
-});
-
-// =========================================
-// KHÔNG CÒN API THANH TOÁN THỦ CÔNG
-// =========================================
-
-// Đã xóa:
-// router.patch('/:id/thanh-toan', ...)
-
-// Chỉ webhook SePay đã xác thực mới được
-// cập nhật trạng thái DA_THANH_TOAN.
-
-// =========================================
-// PATCH: HỦY ĐƠN ĐẶT CHỖ
-// =========================================
-
-router.patch('/:id/huy', async (req, res) => {
-  try {
-    const nguoiDungId = kiemTraDangNhap(req, res);
-    if (!nguoiDungId) return;
-
-    const id = kiemTraId(req, res);
-    if (!id) return;
-
-    const result = await pool.query(
-      `
-      UPDATE dat_cho
-      SET trang_thai = 'DA_HUY'
-      WHERE id = $1
-        AND nguoi_dung_id = $2
-        AND trang_thai = 'CHO_THANH_TOAN'
-      RETURNING *
-      `,
-      [id, nguoiDungId],
-    );
-
-    if (result.rows.length === 0) {
-      return res.status(400).json({
-        thanhCong: false,
-        thongBao:
-          'Không thể hủy đơn này hoặc đơn đã được thanh toán.',
-      });
-    }
-
-    return res.status(200).json({
-      thanhCong: true,
-      thongBao: 'Hủy đơn đặt chỗ thành công.',
-      data: result.rows[0],
-    });
-  } catch (error) {
-    return traLoiLoi(
-      res,
-      error,
-      'Lỗi hủy đặt chỗ:',
-      'Không thể hủy đơn đặt chỗ.',
-    );
-  }
-});
-
-export default router;
+module.exports = router;

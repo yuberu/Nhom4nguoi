@@ -8,6 +8,7 @@ class Booking {
     required this.hours,
     required this.totalPrice,
     required this.status,
+    this.slotName = '',
     this.createdAt,
     this.startAt,
     this.endAt,
@@ -24,6 +25,7 @@ class Booking {
   final int hours;
   final double totalPrice;
   final String status;
+  final String slotName;
 
   final DateTime? createdAt;
   final DateTime? startAt;
@@ -41,8 +43,9 @@ class Booking {
 
   String get statusLabel {
     switch (status) {
+      case 'da_dat':
       case 'active':
-        return 'Đang giữ chỗ';
+        return 'Đã đặt chỗ';
 
       case 'cho_thanh_toan':
         return 'Chờ thanh toán';
@@ -96,17 +99,8 @@ class Booking {
   // =========================================
 
   bool get canPay {
-    final code = paymentCode;
-    final expiresAt = paymentExpiresAt;
-
-    return status != 'cancelled' &&
-        status != 'completed' &&
-        status != 'het_han' &&
-        paymentStatus == 'chua_thanh_toan' &&
-        code != null &&
-        code.trim().isNotEmpty &&
-        expiresAt != null &&
-        expiresAt.isAfter(DateTime.now());
+    // Backend mới chưa xác nhận hỗ trợ thanh toán.
+    return false;
   }
 
   // =========================================
@@ -114,7 +108,10 @@ class Booking {
   // =========================================
 
   bool get canCancel {
-    return status == 'cho_thanh_toan' && paymentStatus == 'chua_thanh_toan';
+    return status == 'da_dat' ||
+        status == 'active' ||
+        status == 'cho_xac_nhan' ||
+        status == 'da_xac_nhan';
   }
 
   // =========================================
@@ -122,13 +119,25 @@ class Booking {
   // =========================================
 
   factory Booking.fromJson(Map<String, dynamic> json) {
-    final startAt = _parseDate(json['thoi_gian_bat_dau'] ?? json['start_at']);
+    final startAt = _parseDate(
+      json['bat_dau'] ??
+          json['thoi_gian_bat_dau'] ??
+          json['start_at'],
+    );
 
-    final endAt = _parseDate(json['thoi_gian_ket_thuc'] ?? json['end_at']);
+    final endAt = _parseDate(
+      json['het_han'] ??
+          json['thoi_gian_ket_thuc'] ??
+          json['end_at'],
+    );
 
-    final createdAt = _parseDate(json['ngay_tao'] ?? json['created_at']);
+    final createdAt = _parseDate(
+      json['tao_luc'] ??
+          json['ngay_tao'] ??
+          json['created_at'],
+    );
 
-    // Tính số giờ dự phòng nếu API không trả so_gio.
+    // Tính số giờ nếu Backend không trả về.
     var calculatedHours = 0;
 
     if (startAt != null && endAt != null) {
@@ -139,19 +148,26 @@ class Booking {
       }
     }
 
-    final rawHours = toInt(json['so_gio'] ?? json['hours']);
+    final rawHours = toInt(
+      json['so_gio'] ?? json['hours'],
+    );
 
-    // Chuẩn hóa trạng thái từ Backend.
-    final rawStatus =
-        (toStr(json['trang_thai'] ?? json['status']) ?? 'cho_thanh_toan')
-            .toLowerCase();
+    // Chuẩn hóa trạng thái đặt chỗ.
+    final rawStatus = (toStr(
+              json['trang_thai'] ?? json['status'],
+            ) ??
+            'da_dat')
+        .toLowerCase();
 
     final normalizedStatus = switch (rawStatus) {
-      'cho_thanh_toan' => 'cho_thanh_toan',
+      'da_dat' || 'booked' => 'da_dat',
 
-      'da_huy' || 'cancelled' => 'cancelled',
+      'da_huy' || 'cancelled' || 'canceled' => 'cancelled',
 
-      'hoan_thanh' || 'da_hoan_thanh' || 'completed' => 'completed',
+      'hoan_thanh' ||
+      'da_hoan_thanh' ||
+      'completed' =>
+        'completed',
 
       'dang_cho' || 'cho_xac_nhan' => 'cho_xac_nhan',
 
@@ -164,14 +180,14 @@ class Booking {
       _ => rawStatus,
     };
 
-    // Trạng thái thanh toán.
-    // Database hiện tại chưa có cột riêng cho thanh toán.
+    // Trạng thái thanh toán (giữ để tương thích giao diện cũ).
     final explicitPaymentStatus = toStr(
-      json['trang_thai_thanh_toan'] ?? json['payment_status'],
+      json['trang_thai_thanh_toan'] ??
+          json['payment_status'],
     );
 
-    final normalizedPaymentStatus = switch (explicitPaymentStatus
-        ?.toLowerCase()) {
+    final normalizedPaymentStatus = switch (
+        explicitPaymentStatus?.toLowerCase()) {
       'da_thanh_toan' || 'paid' => 'da_thanh_toan',
 
       'het_han' || 'expired' => 'het_han',
@@ -186,19 +202,31 @@ class Booking {
     return Booking(
       id: toInt(json['id']),
 
-      // Backend trả về ten_bai.
-      lotName:
-          toStr(json['ten_bai'] ?? json['ten_bai_xe'] ?? json['lot_name']) ??
+      lotName: toStr(
+            json['ten_bai'] ??
+                json['ten_bai_xe'] ??
+                json['lot_name'],
+          ) ??
           '',
 
-      // Backend trả về bien_so.
-      plate:
-          toStr(json['bien_so'] ?? json['bien_so_xe'] ?? json['plate']) ?? '',
+      plate: toStr(
+            json['bien_so'] ??
+                json['bien_so_xe'] ??
+                json['plate'],
+          ) ??
+          '',
+
+      slotName: toStr(
+            json['ma_cho'] ?? json['slot_name'],
+          ) ??
+          '',
 
       hours: rawHours > 0 ? rawHours : calculatedHours,
 
       totalPrice: toDouble(
-        json['tong_tien'] ?? json['total_price'] ?? json['gia_tien'],
+        json['tong_tien'] ??
+            json['total_price'] ??
+            json['gia_tien'],
       ),
 
       status: normalizedStatus,
@@ -207,16 +235,23 @@ class Booking {
       startAt: startAt,
       endAt: endAt,
 
-      bookingCode: toStr(json['ma_dat_cho'] ?? json['booking_code']),
+      bookingCode: toStr(
+        json['ma_dat_cho'] ?? json['booking_code'],
+      ),
 
       paymentStatus: normalizedPaymentStatus,
 
-      paymentCode: toStr(json['ma_thanh_toan'] ?? json['payment_code']),
+      paymentCode: toStr(
+        json['ma_thanh_toan'] ?? json['payment_code'],
+      ),
 
-      paymentQrUrl: toStr(json['qr_url'] ?? json['payment_qr_url']),
+      paymentQrUrl: toStr(
+        json['qr_url'] ?? json['payment_qr_url'],
+      ),
 
       paymentExpiresAt: _parseDate(
-        json['han_thanh_toan'] ?? json['payment_expires_at'],
+        json['han_thanh_toan'] ??
+            json['payment_expires_at'],
       ),
     );
   }
@@ -228,6 +263,6 @@ class Booking {
   static DateTime? _parseDate(dynamic value) {
     if (value == null) return null;
 
-    return DateTime.tryParse(value.toString());
+    return DateTime.tryParse(value.toString())?.toLocal();
   }
 }

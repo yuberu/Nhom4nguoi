@@ -1,110 +1,58 @@
-import 'dotenv/config';
-import express from 'express';
-import cors from 'cors';
+require('dotenv').config({ quiet: true });
+const express = require('express');
+const cors = require('cors');
+const pool = require('./config/database');
+const query = (text, params) => pool.query(text, params);
 
-import pool from './config/database.js';
-
-import authRoutes from './routes/authRoutes.js';
-import { parkingRoutes } from './routes/parkingRoutes.js';
-import datChoRoutes from './routes/dat-cho.js';
-import xeRoutes from './routes/xe.js';
-import sepayRoutes from './routes/sepay.js';
+if (!process.env.JWT_SECRET) {
+  console.error('Thiếu JWT_SECRET trong file .env');
+  process.exit(1);
+}
 
 const app = express();
-
-const PORT = process.env.PORT || 3000;
-
-// =========================================
-// MIDDLEWARE
-// =========================================
-
 app.use(cors());
-
-// Webhook SePay cần nhận dữ liệu JSON gốc.
-// Phải đặt trước express.json().
-app.use(
-    '/api/sepay/webhook',
-    express.raw({
-        type: 'application/json',
-    }),
-    sepayRoutes
-);
-
-// Các API còn lại
 app.use(express.json());
 
-// =========================================
-// KIỂM TRA KẾT NỐI DATABASE
-// =========================================
-
-app.get('/api/health', async (req, res) => {
-    try {
-        await pool.query('SELECT 1');
-
-        return res.json({
-            success: true,
-            message: 'Backend và PostgreSQL đã kết nối thành công',
-            database: 'Connected',
-            server_time: new Date().toISOString(),
-        });
-    } catch (error) {
-        console.error('Lỗi database:', error);
-
-        return res.status(500).json({
-            success: false,
-            message: 'Không thể kết nối database',
-        });
-    }
+// Kiểm tra server và database còn sống (Render dùng được cho health check)
+app.get('/', async (req, res) => {
+  try {
+    await query('SELECT 1');
+    res.json({ ten: 'API Giữ xe thông minh', trang_thai: 'ok' });
+  } catch (err) {
+    res.status(503).json({ loi: 'Không kết nối được database' });
+  }
 });
 
-// =========================================
-// ĐĂNG KÝ CÁC API
-// =========================================
+app.use('/api/auth', require('./routes/auth'));
+app.use('/api/nguoi-dung', require('./routes/nguoi-dung'));
+app.use('/api/xe', require('./routes/xe'));
+app.use('/api/bai-xe', require('./routes/bai-xe'));
+app.use('/api/dat-cho', require('./routes/dat-cho'));
+app.use('/api/luot-gui', require('./routes/luot-gui'));
+app.use('/api/ve-thang', require('./routes/ve-thang'));
+app.use('/api/thong-ke', require('./routes/thong-ke'));
 
-// Xác thực
-app.use('/api/auth', authRoutes);
+app.use((req, res) => res.status(404).json({ loi: 'Không tìm thấy đường dẫn này' }));
 
-// Bãi xe
-app.use('/api/bai-xe', parkingRoutes);
-
-// Phương tiện
-app.use('/api/xe', xeRoutes);
-
-// Đặt chỗ
-app.use('/api/dat-cho', datChoRoutes);
-
-// =========================================
-// XỬ LÝ ĐƯỜNG DẪN KHÔNG TỒN TẠI
-// =========================================
-
-app.use((req, res) => {
-    return res.status(404).json({
-        success: false,
-        message: 'API không tồn tại',
-    });
+// Bộ xử lý lỗi chung: mọi lỗi đều trả về dạng { "loi": "..." }
+const RANG_BUOC = {
+  uq_luot_gui_xe_dang_gui: 'Xe này đang gửi trong bãi, chưa ra',
+  uq_luot_gui_cho_dang_gui: 'Chỗ đỗ này đang có xe',
+};
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  if (err.status) return res.status(err.status).json({ loi: err.message });
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ loi: 'Dữ liệu JSON gửi lên bị sai cú pháp' });
+  if (err.code === '23505') return res.status(409).json({ loi: RANG_BUOC[err.constraint] || 'Dữ liệu bị trùng với bản ghi đã có' });
+  if (err.code === '23503') return res.status(409).json({ loi: 'Dữ liệu đang được liên kết hoặc tham chiếu tới bản ghi không tồn tại' });
+  if (err.code === '22P02' || err.code === '22007' || err.code === '23514') return res.status(400).json({ loi: 'Dữ liệu không hợp lệ' });
+  console.error(err);
+  return res.status(500).json({ loi: 'Lỗi máy chủ' });
 });
 
-// =========================================
-// XỬ LÝ LỖI CHUNG
-// =========================================
+const PORT = process.env.PORT || 3000;
+if (require.main === module) {
+  app.listen(PORT, () => console.log(`API đang chạy tại http://localhost:${PORT}`));
+}
 
-app.use((error, req, res, next) => {
-    console.error('Lỗi server:', error.message);
-
-    return res.status(error.status || 500).json({
-        success: false,
-        message: 'Đã xảy ra lỗi trên máy chủ.',
-    });
-});
-
-// =========================================
-// KHỞI ĐỘNG SERVER
-// =========================================
-
-app.listen(PORT, () => {
-    console.log(`Server đang chạy tại cổng ${PORT}`);
-    console.log(`http://localhost:${PORT}`);
-    console.log(
-        `Webhook SePay: http://localhost:${PORT}/api/sepay/webhook`
-    );
-});
+module.exports = app;

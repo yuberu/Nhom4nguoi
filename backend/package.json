@@ -1,23 +1,22 @@
 {
-  "name": "parking-backend",
+  "name": "giu-xe-thong-minh-backend",
   "version": "1.0.0",
-  "description": "Backend quản lí bãi giữ xe thông minh",
-  "main": "index.js",
-  "type": "module",
+  "private": true,
+  "description": "REST API cho hệ thống quản lý giữ xe thông minh (Node.js + Express + PostgreSQL)",
+  "main": "src/index.js",
   "scripts": {
-    "start": "node index.js",
-    "dev": "nodemon index.js"
+  "start": "node index.js",
+  "dev": "node --watch index.js"
+},
+  "engines": {
+    "node": ">=18"
   },
   "dependencies": {
-    "bcrypt": "^6.0.0",
+    "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
-    "dotenv": "^16.6.1",
+    "dotenv": "^18.0.10",
     "express": "^4.22.3",
     "jsonwebtoken": "^9.0.3",
-    "pg": "^8.23.1",
-    "qrcode": "^1.5.4"
-  },
-  "devDependencies": {
-    "nodemon": "^3.1.14"
+    "pg": "^8.23.1"
   }
 }

@@ -1,30 +1,27 @@
-import jwt from 'jsonwebtoken';
+const jwt = require('jsonwebtoken');
 
-export const xacThuc = (req, res, next) => {
-    try {
-        const authorization = req.headers.authorization;
+// Bắt buộc có token hợp lệ (header: Authorization: Bearer <token>).
+function xacThuc(req, res, next) {
+  const [kieu, token] = (req.headers.authorization || '').split(' ');
+  if (kieu !== 'Bearer' || !token) {
+    return res.status(401).json({ loi: 'Thiếu token đăng nhập' });
+  }
+  try {
+    req.nguoiDung = jwt.verify(token, process.env.JWT_SECRET);
+    return next();
+  } catch (err) {
+    return res.status(401).json({ loi: 'Token không hợp lệ hoặc đã hết hạn' });
+  }
+}
 
-        if (!authorization?.startsWith('Bearer ')) {
-            return res.status(401).json({
-                success: false,
-                message: 'Vui lòng đăng nhập',
-            });
-        }
-
-        const token = authorization.split(' ')[1];
-
-        const decoded = jwt.verify(
-            token,
-            process.env.JWT_SECRET
-        );
-
-        req.nguoiDung = decoded;
-
-        next();
-    } catch (error) {
-        return res.status(401).json({
-            success: false,
-            message: 'Token không hợp lệ hoặc đã hết hạn',
-        });
+// Phân quyền Ở SERVER: chỉ cho các vai trò được liệt kê đi tiếp.
+function phanQuyen(...cacVaiTro) {
+  return (req, res, next) => {
+    if (!cacVaiTro.includes(req.nguoiDung.vai_tro)) {
+      return res.status(403).json({ loi: 'Bạn không có quyền thực hiện thao tác này' });
     }
-};
+    return next();
+  };
+}
+
+module.exports = { xacThuc, phanQuyen };

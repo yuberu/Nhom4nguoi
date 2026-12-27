@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 import 'register_screen.dart';
@@ -21,8 +20,10 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _emailCtrl = TextEditingController();
+
+  final _usernameCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
+
   final _service = ParkingService();
 
   bool _obscure = true;
@@ -30,12 +31,14 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
-    _emailCtrl.dispose();
+    _usernameCtrl.dispose();
     _passCtrl.dispose();
     super.dispose();
   }
 
+  // =========================================
   // ĐĂNG NHẬP
+  // =========================================
 
   Future<void> _submit() async {
     if (_loading) return;
@@ -50,15 +53,18 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       final result = await _service.login(
-        _emailCtrl.text.trim(),
+        _usernameCtrl.text.trim(),
         _passCtrl.text,
       );
 
       if (!mounted) return;
 
-      final role = result.user.role?.trim().toUpperCase();
+    final role = result.user.role?.trim().toUpperCase();
 
-      if (role != 'KHACH') {
+debugPrint('Vai trò người dùng: $role');
+
+      // Hỗ trợ cả dữ liệu cũ và dữ liệu backend Render.
+      if (role != 'KHACH' && role != 'KHACH_HANG') {
         await TokenStorage.clear();
 
         if (!mounted) return;
@@ -82,6 +88,7 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     } on ApiException catch (e) {
       if (!mounted) return;
+
       showSnack(context, e.message);
     } catch (e) {
       if (!mounted) return;
@@ -99,12 +106,14 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  // MỞ ĐĂNG KÝ
+  // =========================================
+  // MỞ MÀN HÌNH ĐĂNG KÝ
+  // =========================================
 
   Future<void> _openRegister() async {
     if (_loading) return;
 
-    final email = await Navigator.push<String>(
+    final identifier = await Navigator.push<String>(
       context,
       MaterialPageRoute<String>(
         builder: (_) => const RegisterScreen(),
@@ -113,8 +122,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (!mounted) return;
 
-    if (email != null && email.isNotEmpty) {
-      _emailCtrl.text = email;
+    if (identifier != null && identifier.isNotEmpty) {
+      _usernameCtrl.text = identifier;
       _passCtrl.clear();
 
       showSnack(
@@ -124,7 +133,21 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  // Ô NHẬP LIỆU
+  // =========================================
+  // VALIDATE TÊN ĐĂNG NHẬP
+  // =========================================
+
+  String? _validateUsername(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return 'Vui lòng nhập tên đăng nhập hoặc email';
+    }
+
+    return null;
+  }
+
+  // =========================================
+  // GIAO DIỆN Ô NHẬP
+  // =========================================
 
   InputDecoration _inputDecoration({
     required String hint,
@@ -184,7 +207,9 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  // HEADER
+  // =========================================
+  // HEADER BÃI XE
+  // =========================================
 
   Widget _buildHeader() {
     return Container(
@@ -196,7 +221,6 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
       child: Stack(
         children: [
-          // Họa tiết bãi đỗ xe
           const Positioned(
             right: -10,
             top: -35,
@@ -222,7 +246,6 @@ class _LoginScreenState extends State<LoginScreen> {
             child: _parkingDecoration(),
           ),
 
-          // Nội dung header
           Positioned(
             left: 28,
             right: 20,
@@ -277,6 +300,10 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  // =========================================
+  // HỌA TIẾT BÃI ĐỖ XE
+  // =========================================
+
   Widget _parkingDecoration() {
     return SizedBox(
       width: 175,
@@ -305,14 +332,17 @@ class _LoginScreenState extends State<LoginScreen> {
                   ? Align(
                       alignment: Alignment.topCenter,
                       child: Container(
-                        margin: const EdgeInsets.only(top: 20),
+                        margin: const EdgeInsets.only(
+                          top: 20,
+                        ),
                         width: 35,
                         height: 75,
                         decoration: BoxDecoration(
                           color: Colors.white.withValues(
                             alpha: 0.18,
                           ),
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius:
+                              BorderRadius.circular(12),
                         ),
                       ),
                     )
@@ -324,7 +354,9 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  // =========================================
   // FORM ĐĂNG NHẬP
+  // =========================================
 
   Widget _buildLoginForm() {
     return Container(
@@ -368,8 +400,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
             const SizedBox(height: 32),
 
+            // TÊN ĐĂNG NHẬP HOẶC EMAIL
+
             const Text(
-              'Email',
+              'Tên đăng nhập hoặc email',
               style: TextStyle(
                 color: _darkText,
                 fontSize: 14,
@@ -380,20 +414,22 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 10),
 
             TextFormField(
-              controller: _emailCtrl,
-              keyboardType: TextInputType.emailAddress,
+              controller: _usernameCtrl,
+              keyboardType: TextInputType.text,
               textInputAction: TextInputAction.next,
               autofillHints: const [
-                AutofillHints.email,
+                AutofillHints.username,
               ],
               decoration: _inputDecoration(
-                hint: 'ten@email.com',
-                icon: Icons.email_outlined,
+                hint: 'Tên đăng nhập hoặc email',
+                icon: Icons.person_outline,
               ),
-              validator: Validators.email,
+              validator: _validateUsername,
             ),
 
             const SizedBox(height: 22),
+
+            // MẬT KHẨU
 
             const Text(
               'Mật khẩu',
@@ -436,13 +472,16 @@ class _LoginScreenState extends State<LoginScreen> {
 
             const SizedBox(height: 30),
 
+            // NÚT ĐĂNG NHẬP
+
             SizedBox(
               height: 58,
               child: FilledButton(
                 onPressed: _loading ? null : _submit,
                 style: FilledButton.styleFrom(
                   backgroundColor: _primaryBlue,
-                  disabledBackgroundColor: _primaryBlue.withValues(
+                  disabledBackgroundColor:
+                      _primaryBlue.withValues(
                     alpha: 0.6,
                   ),
                   foregroundColor: Colors.white,
@@ -472,6 +511,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
             const SizedBox(height: 24),
 
+            // ĐĂNG KÝ TÀI KHOẢN
+
             Center(
               child: Wrap(
                 alignment: WrapAlignment.center,
@@ -484,7 +525,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                   GestureDetector(
-                    onTap: _loading ? null : _openRegister,
+                    onTap: _loading
+                        ? null
+                        : _openRegister,
                     child: const Text(
                       'Đăng ký',
                       style: TextStyle(
@@ -503,7 +546,9 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  // =========================================
   // GIAO DIỆN CHÍNH
+  // =========================================
 
   @override
   Widget build(BuildContext context) {
@@ -518,7 +563,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   minHeight: constraints.maxHeight,
                 ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  crossAxisAlignment:
+                      CrossAxisAlignment.stretch,
                   children: [
                     _buildHeader(),
 

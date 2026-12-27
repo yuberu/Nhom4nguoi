@@ -1,4 +1,3 @@
-
 import 'json_utils.dart';
 
 class AppUser {
@@ -20,14 +19,20 @@ class AppUser {
     return AppUser(
       id: toInt(json['id']),
       fullName: toStr(
-        json['hoTen'] ?? json['full_name'],
+        json['ho_ten'] ??
+            json['hoTen'] ??
+            json['full_name'],
       ) ?? '',
       email: toStr(json['email']) ?? '',
       phone: toStr(
-        json['soDienThoai'] ?? json['phone'],
+        json['so_dien_thoai'] ??
+            json['soDienThoai'] ??
+            json['phone'],
       ),
       role: toStr(
-        json['vaiTro'] ?? json['role'],
+        json['vai_tro'] ??
+            json['vaiTro'] ??
+            json['role'],
       ),
     );
   }

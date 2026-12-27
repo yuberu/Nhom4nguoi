@@ -27,18 +27,18 @@ class Vehicle {
   static String _fromApiType(dynamic value) {
     final type = (value?.toString() ?? '')
         .trim()
-        .toUpperCase();
+        .toLowerCase();
 
     switch (type) {
-      case 'O_TO':
-      case 'Ô TÔ':
-      case 'CAR':
+      case 'o_to':
+      case 'ô tô':
+      case 'car':
         return car;
 
-      case 'XE_MAY':
-      case 'XE MÁY':
-      case 'MOTORBIKE':
-      case 'MOTORCYCLE':
+      case 'xe_may':
+      case 'xe máy':
+      case 'motorbike':
+      case 'motorcycle':
         return motorbike;
 
       default:
@@ -51,11 +51,13 @@ class Vehicle {
   // =========================================
 
   static String _toApiType(String type) {
-    if (type == car) {
-      return 'O_TO';
+    final value = type.trim().toLowerCase();
+
+    if (value == car || value == 'o_to') {
+      return 'o_to';
     }
 
-    return 'XE_MAY';
+    return 'xe_may';
   }
 
   // =========================================
@@ -65,7 +67,6 @@ class Vehicle {
   factory Vehicle.fromJson(Map<String, dynamic> json) {
     return Vehicle(
       id: toInt(json['id']),
-
       plate: toStr(
             json['bien_so'] ??
                 json['bienSo'] ??
@@ -73,20 +74,18 @@ class Vehicle {
                 json['plate'],
           ) ??
           '',
-
       type: _fromApiType(
         json['loai_xe'] ??
             json['loaiXe'] ??
             json['type'],
       ),
-
       brand: toStr(
-            json['ten_xe'] ??
+            json['hang_xe'] ??
+                json['ten_xe'] ??
                 json['tenXe'] ??
                 json['brand'],
           ) ??
           '',
-
       color: toStr(
         json['mau_xe'] ??
             json['mauXe'] ??
@@ -106,9 +105,9 @@ class Vehicle {
     String? color,
   }) {
     return {
-      'bienSo': plate.trim().toUpperCase(),
-      'loaiXe': _toApiType(type),
-      'tenXe': brand.trim(),
+      'bien_so': plate.trim().toUpperCase(),
+      'loai_xe': _toApiType(type),
+      'hang_xe': brand.trim(),
     };
   }
 }
