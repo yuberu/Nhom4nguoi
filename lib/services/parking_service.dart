@@ -19,6 +19,7 @@ class AuthResult {
 const String kVehiclesPath = '/xe';
 const String kBookingsPath = '/dat-cho';
 const String kParkingLotsPath = '/bai-xe';
+const String kMonthlyTicketsPath = '/ve-thang';
 
 class ParkingService {
   ParkingService({ApiClient? client})
@@ -361,6 +362,43 @@ class ParkingService {
       '$kBookingsPath/$bookingId/huy',
       {},
     );
+  }
+    // =========================================
+  // VÉ THÁNG
+  // =========================================
+
+  Future<List<Map<String, dynamic>>> getMonthlyTickets() async {
+    final response = await _api.get(kMonthlyTicketsPath);
+
+    return _asList(response).map(_asMap).toList();
+  }
+
+  Future<Map<String, dynamic>> createMonthlyTicket({
+    required int vehicleId,
+    required int lotId,
+    required int months,
+    String paymentMethod = 'tien_mat',
+  }) async {
+    if (vehicleId <= 0) {
+      throw ApiException('Vui lòng chọn phương tiện.');
+    }
+
+    if (lotId <= 0) {
+      throw ApiException('Bãi xe không hợp lệ.');
+    }
+
+    if (months < 1 || months > 12) {
+      throw ApiException('Số tháng đăng ký phải từ 1 đến 12.');
+    }
+
+    final response = await _api.post(kMonthlyTicketsPath, {
+      'xe_id': vehicleId,
+      'bai_xe_id': lotId,
+      'so_thang': months,
+      'phuong_thuc': paymentMethod,
+    });
+
+    return _unwrapMap(response);
   }
 
   // =========================================
