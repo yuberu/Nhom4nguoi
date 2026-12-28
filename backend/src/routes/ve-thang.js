@@ -58,9 +58,9 @@ router.post('/', boc(async (req, res) => {
     const tong = gia.gia_ve_thang * soThang;
     const { rows } = await client.query(
       `INSERT INTO ve_thang (xe_id, bai_xe_id, ngay_bat_dau, ngay_het_han, gia)
-       VALUES ($1, $2, current_date, current_date + $3::int, $4)
+       VALUES ($1, $2, current_date, current_date + ($3::int * interval '1 month') - interval '1 day', $4)
        RETURNING id, xe_id, bai_xe_id, ngay_bat_dau, ngay_het_han, gia, trang_thai`,
-      [xeId, baiXeId, 30 * soThang - 1, tong],
+      [xeId, baiXeId, soThang, tong],
     );
     if (tong > 0) {
       await client.query(
