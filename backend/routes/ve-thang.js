@@ -18,16 +18,20 @@ const PHUONG_THUC = [
   'vi_dien_tu',
 ];
 
+const laQuanLy = (vaiTro) =>
+  ['admin', 'nhan_vien'].includes(vaiTro);
+
+// =========================================
 // GET /api/ve-thang
+// =========================================
+
 router.get('/', boc(async (req, res) => {
   const { id, vai_tro: vaiTro } = req.nguoiDung;
-
-  const quanLy = ['admin', 'nhan_vien'].includes(vaiTro);
 
   const params = [];
   let loc = '';
 
-  if (!quanLy) {
+  if (!laQuanLy(vaiTro)) {
     params.push(id);
     loc = 'WHERE x.nguoi_dung_id = $1';
   }
@@ -41,17 +45,14 @@ router.get('/', boc(async (req, res) => {
       v.ngay_bat_dau,
       v.ngay_het_han,
       v.gia,
-
       CASE
         WHEN v.trang_thai = 'hieu_luc'
           AND v.ngay_het_han <= CURRENT_DATE
         THEN 'het_han'
         ELSE v.trang_thai
       END AS trang_thai,
-
       x.bien_so,
       b.ten AS ten_bai,
-
       CASE
         WHEN v.trang_thai = 'hieu_luc'
         THEN GREATEST(
@@ -60,7 +61,6 @@ router.get('/', boc(async (req, res) => {
         )
         ELSE 0
       END AS so_ngay_con_lai
-
     FROM ve_thang v
     JOIN xe x ON x.id = v.xe_id
     JOIN bai_xe b ON b.id = v.bai_xe_id
@@ -73,12 +73,14 @@ router.get('/', boc(async (req, res) => {
   res.json(rows);
 }));
 
+// =========================================
 // POST /api/ve-thang
-// Đăng ký vé tháng mới
+// Đăng ký vé tháng
+// =========================================
+
 router.post('/', boc(async (req, res) => {
   const { id, vai_tro: vaiTro } = req.nguoiDung;
-
-  const quanLy = ['admin', 'nhan_vien'].includes(vaiTro);
+  const quanLy = laQuanLy(vaiTro);
 
   const xeId = batBuocSoNguyen(
     req.body.xe_id,
@@ -125,10 +127,7 @@ router.post('/', boc(async (req, res) => {
     const xe = xeRows[0];
 
     if (!xe) {
-      throw new HttpError(
-        404,
-        'Không tìm thấy xe',
-      );
+      throw new HttpError(404, 'Không tìm thấy xe');
     }
 
     if (!quanLy && xe.nguoi_dung_id !== id) {
@@ -177,7 +176,7 @@ router.post('/', boc(async (req, res) => {
     }
 
     const tong =
-        Number(gia.gia_ve_thang) * soThang;
+      Number(gia.gia_ve_thang) * soThang;
 
     const { rows } = await client.query(
       `
@@ -232,17 +231,18 @@ router.post('/', boc(async (req, res) => {
   res.status(201).json(ve);
 }));
 
+// =========================================
 // PATCH /api/ve-thang/:id/gia-han
-// Gia hạn trước hoặc sau khi hết hạn
+// Gia hạn vé tháng
+// =========================================
+
 router.patch(
   '/:id/gia-han',
   boc(async (req, res) => {
     const veId = layId(req);
 
     const { id, vai_tro: vaiTro } = req.nguoiDung;
-
-    const quanLy =
-        ['admin', 'nhan_vien'].includes(vaiTro);
+    const quanLy = laQuanLy(vaiTro);
 
     const soThang =
       req.body.so_thang === undefined
@@ -268,14 +268,14 @@ router.patch(
     const veGiaHan = await giaoDich(
       async (client) => {
         const { rows: timVe } =
-            await client.query(
-          `
-          SELECT xe_id
-          FROM ve_thang
-          WHERE id = $1
-          `,
-          [veId],
-        );
+          await client.query(
+            `
+            SELECT xe_id
+            FROM ve_thang
+            WHERE id = $1
+            `,
+            [veId],
+          );
 
         if (!timVe[0]) {
           throw new HttpError(
@@ -285,15 +285,15 @@ router.patch(
         }
 
         const { rows: xeRows } =
-            await client.query(
-          `
-          SELECT id, nguoi_dung_id, loai_xe
-          FROM xe
-          WHERE id = $1
-          FOR UPDATE
-          `,
-          [timVe[0].xe_id],
-        );
+          await client.query(
+            `
+            SELECT id, nguoi_dung_id, loai_xe
+            FROM xe
+            WHERE id = $1
+            FOR UPDATE
+            `,
+            [timVe[0].xe_id],
+          );
 
         const xe = xeRows[0];
 
@@ -312,20 +312,20 @@ router.patch(
         }
 
         const { rows: veRows } =
-            await client.query(
-          `
-          SELECT
-            id,
-            xe_id,
-            bai_xe_id,
-            trang_thai,
-            ngay_het_han
-          FROM ve_thang
-          WHERE id = $1
-          FOR UPDATE
-          `,
-          [veId],
-        );
+          await client.query(
+            `
+            SELECT
+              id,
+              xe_id,
+              bai_xe_id,
+              trang_thai,
+              ngay_het_han
+            FROM ve_thang
+            WHERE id = $1
+            FOR UPDATE
+            `,
+            [veId],
+          );
 
         const ve = veRows[0];
 
@@ -364,15 +364,15 @@ router.patch(
         }
 
         const { rows: giaRows } =
-            await client.query(
-          `
-          SELECT gia_ve_thang
-          FROM bang_gia
-          WHERE bai_xe_id = $1
-            AND loai_xe = $2
-          `,
-          [ve.bai_xe_id, xe.loai_xe],
-        );
+          await client.query(
+            `
+            SELECT gia_ve_thang
+            FROM bang_gia
+            WHERE bai_xe_id = $1
+              AND loai_xe = $2
+            `,
+            [ve.bai_xe_id, xe.loai_xe],
+          );
 
         if (!giaRows[0]) {
           throw new HttpError(
@@ -385,34 +385,32 @@ router.patch(
           Number(giaRows[0].gia_ve_thang) *
           soThang;
 
-        // Nếu còn hạn: cộng tiếp ngày hết hạn cũ.
-        // Nếu hết hạn: tính từ ngày hiện tại.
         const { rows: capNhat } =
-            await client.query(
-          `
-          UPDATE ve_thang
-          SET
-            ngay_het_han = (
-              GREATEST(
-                ngay_het_han,
-                CURRENT_DATE
-              )
-              + $2::int * INTERVAL '1 month'
-            )::date,
-            gia = $3,
-            trang_thai = 'hieu_luc'
-          WHERE id = $1
-          RETURNING
-            id,
-            xe_id,
-            bai_xe_id,
-            ngay_bat_dau,
-            ngay_het_han,
-            gia,
-            trang_thai
-          `,
-          [veId, soThang, tong],
-        );
+          await client.query(
+            `
+            UPDATE ve_thang
+            SET
+              ngay_het_han = (
+                GREATEST(
+                  ngay_het_han,
+                  CURRENT_DATE
+                )
+                + $2::int * INTERVAL '1 month'
+              )::date,
+              gia = $3,
+              trang_thai = 'hieu_luc'
+            WHERE id = $1
+            RETURNING
+              id,
+              xe_id,
+              bai_xe_id,
+              ngay_bat_dau,
+              ngay_het_han,
+              gia,
+              trang_thai
+            `,
+            [veId, soThang, tong],
+          );
 
         if (tong > 0) {
           await client.query(
@@ -439,32 +437,143 @@ router.patch(
   }),
 );
 
+// =========================================
 // PATCH /api/ve-thang/:id/huy
+// Khách hàng được hủy vé của chính mình
+// =========================================
+
 router.patch(
   '/:id/huy',
-  phanQuyen('admin', 'nhan_vien'),
   boc(async (req, res) => {
-    const id = layId(req);
+    const veId = layId(req);
 
-    const { rows } = await query(
-      `
-      UPDATE ve_thang
-      SET trang_thai = 'da_huy'
-      WHERE id = $1
-        AND trang_thai = 'hieu_luc'
-      RETURNING id, trang_thai
-      `,
-      [id],
+    const { id: nguoiDungId, vai_tro: vaiTro } =
+      req.nguoiDung;
+
+    const quanLy = laQuanLy(vaiTro);
+
+    const veDaHuy = await giaoDich(
+      async (client) => {
+        // Khóa xe trước, cùng thứ tự với API gia hạn.
+        const { rows: timVe } =
+          await client.query(
+            `
+            SELECT xe_id
+            FROM ve_thang
+            WHERE id = $1
+            `,
+            [veId],
+          );
+
+        if (!timVe[0]) {
+          throw new HttpError(
+            404,
+            'Không tìm thấy vé tháng',
+          );
+        }
+
+        const { rows: xeRows } =
+          await client.query(
+            `
+            SELECT id, nguoi_dung_id
+            FROM xe
+            WHERE id = $1
+            FOR UPDATE
+            `,
+            [timVe[0].xe_id],
+          );
+
+        const xe = xeRows[0];
+
+        if (!xe) {
+          throw new HttpError(
+            404,
+            'Không tìm thấy xe',
+          );
+        }
+
+        // Khách hàng chỉ được hủy vé của mình.
+        if (
+          !quanLy &&
+          xe.nguoi_dung_id !== nguoiDungId
+        ) {
+          throw new HttpError(
+            403,
+            'Bạn không có quyền hủy vé này',
+          );
+        }
+
+        const { rows: veRows } =
+          await client.query(
+            `
+            SELECT
+              id,
+              trang_thai,
+              ngay_het_han
+            FROM ve_thang
+            WHERE id = $1
+            FOR UPDATE
+            `,
+            [veId],
+          );
+
+        const ve = veRows[0];
+
+        if (!ve) {
+          throw new HttpError(
+            404,
+            'Không tìm thấy vé tháng',
+          );
+        }
+
+        if (ve.trang_thai === 'da_huy') {
+          throw new HttpError(
+            400,
+            'Vé tháng này đã được hủy',
+          );
+        }
+
+        if (ve.trang_thai !== 'hieu_luc') {
+          throw new HttpError(
+            400,
+            'Vé tháng này không thể hủy',
+          );
+        }
+
+        const { rows: capNhat } =
+          await client.query(
+            `
+            UPDATE ve_thang
+            SET trang_thai = 'da_huy'
+            WHERE id = $1
+              AND ngay_het_han > CURRENT_DATE
+            RETURNING
+              id,
+              xe_id,
+              bai_xe_id,
+              ngay_bat_dau,
+              ngay_het_han,
+              gia,
+              trang_thai
+            `,
+            [veId],
+          );
+
+        if (!capNhat[0]) {
+          throw new HttpError(
+            400,
+            'Vé tháng đã hết hạn, không thể hủy',
+          );
+        }
+
+        return capNhat[0];
+      },
     );
 
-    if (!rows[0]) {
-      throw new HttpError(
-        404,
-        'Không tìm thấy vé đang hiệu lực',
-      );
-    }
-
-    res.json(rows[0]);
+    res.json({
+      thongBao: 'Hủy vé tháng thành công',
+      ve: veDaHuy,
+    });
   }),
 );
 
