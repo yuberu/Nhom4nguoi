@@ -404,7 +404,31 @@ class ParkingService {
   // =========================================
   // THANH TOÁN
   // =========================================
+  Future<Map<String, dynamic>> renewMonthlyTicket({
+  required int ticketId,
+  required int months,
+  String paymentMethod = 'tien_mat',
+}) async {
+  if (ticketId <= 0) {
+    throw ApiException('Mã vé tháng không hợp lệ.');
+  }
 
+  if (months < 1 || months > 12) {
+    throw ApiException(
+      'Số tháng gia hạn phải từ 1 đến 12.',
+    );
+  }
+
+  final response = await _api.patch(
+    '$kMonthlyTicketsPath/$ticketId/gia-han',
+    {
+      'so_thang': months,
+      'phuong_thuc': paymentMethod,
+    },
+  );
+
+  return _unwrapMap(response);
+}
   Future<Map<String, dynamic>> createPayment(
     int bookingId,
   ) async {
