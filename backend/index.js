@@ -31,6 +31,7 @@ app.use('/api/dat-cho', require('./routes/dat-cho'));
 app.use('/api/luot-gui', require('./routes/luot-gui'));
 app.use('/api/ve-thang', require('./routes/ve-thang'));
 app.use('/api/thong-ke', require('./routes/thong-ke'));
+app.use('/api/cong', require('./routes/cong'));
 
 app.use((req, res) => res.status(404).json({ loi: 'Không tìm thấy đường dẫn này' }));
 
