@@ -1,17 +1,15 @@
-import { Router } from 'express';
+const router = require('express').Router();
 
-import {
-    dangKy,
-    dangNhap,
-    layThongTinCaNhan,
-} from '../controllers/authController.js';
+const {
+  dangKy,
+  dangNhap,
+  layThongTinCaNhan,
+} = require('../controllers/authController');
 
-import { xacThuc } from '../middleware/authMiddleware.js';
-
-const router = Router();
+const { xacThuc } = require('../middleware/authMiddleware');
 
 router.post('/register', dangKy);
 router.post('/login', dangNhap);
 router.get('/me', xacThuc, layThongTinCaNhan);
 
-export default router;
+module.exports = router;

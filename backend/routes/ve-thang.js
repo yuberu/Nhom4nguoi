@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const { query, giaoDich } = require('../db');
-const { xacThuc, phanQuyen } = require('../middleware/auth');
+const { xacThuc } = require('../middleware/authMiddleware');
 
 const {
   HttpError,
@@ -23,6 +23,7 @@ const laQuanLy = (vaiTro) =>
 
 // =========================================
 // GET /api/ve-thang
+// Lấy danh sách vé tháng
 // =========================================
 
 router.get('/', boc(async (req, res) => {
@@ -267,15 +268,14 @@ router.patch(
 
     const veGiaHan = await giaoDich(
       async (client) => {
-        const { rows: timVe } =
-          await client.query(
-            `
-            SELECT xe_id
-            FROM ve_thang
-            WHERE id = $1
-            `,
-            [veId],
-          );
+        const { rows: timVe } = await client.query(
+          `
+          SELECT xe_id
+          FROM ve_thang
+          WHERE id = $1
+          `,
+          [veId],
+        );
 
         if (!timVe[0]) {
           throw new HttpError(
@@ -284,16 +284,15 @@ router.patch(
           );
         }
 
-        const { rows: xeRows } =
-          await client.query(
-            `
-            SELECT id, nguoi_dung_id, loai_xe
-            FROM xe
-            WHERE id = $1
-            FOR UPDATE
-            `,
-            [timVe[0].xe_id],
-          );
+        const { rows: xeRows } = await client.query(
+          `
+          SELECT id, nguoi_dung_id, loai_xe
+          FROM xe
+          WHERE id = $1
+          FOR UPDATE
+          `,
+          [timVe[0].xe_id],
+        );
 
         const xe = xeRows[0];
 
@@ -311,21 +310,20 @@ router.patch(
           );
         }
 
-        const { rows: veRows } =
-          await client.query(
-            `
-            SELECT
-              id,
-              xe_id,
-              bai_xe_id,
-              trang_thai,
-              ngay_het_han
-            FROM ve_thang
-            WHERE id = $1
-            FOR UPDATE
-            `,
-            [veId],
-          );
+        const { rows: veRows } = await client.query(
+          `
+          SELECT
+            id,
+            xe_id,
+            bai_xe_id,
+            trang_thai,
+            ngay_het_han
+          FROM ve_thang
+          WHERE id = $1
+          FOR UPDATE
+          `,
+          [veId],
+        );
 
         const ve = veRows[0];
 
@@ -363,16 +361,15 @@ router.patch(
           );
         }
 
-        const { rows: giaRows } =
-          await client.query(
-            `
-            SELECT gia_ve_thang
-            FROM bang_gia
-            WHERE bai_xe_id = $1
-              AND loai_xe = $2
-            `,
-            [ve.bai_xe_id, xe.loai_xe],
-          );
+        const { rows: giaRows } = await client.query(
+          `
+          SELECT gia_ve_thang
+          FROM bang_gia
+          WHERE bai_xe_id = $1
+            AND loai_xe = $2
+          `,
+          [ve.bai_xe_id, xe.loai_xe],
+        );
 
         if (!giaRows[0]) {
           throw new HttpError(
@@ -382,35 +379,33 @@ router.patch(
         }
 
         const tong =
-          Number(giaRows[0].gia_ve_thang) *
-          soThang;
+          Number(giaRows[0].gia_ve_thang) * soThang;
 
-        const { rows: capNhat } =
-          await client.query(
-            `
-            UPDATE ve_thang
-            SET
-              ngay_het_han = (
-                GREATEST(
-                  ngay_het_han,
-                  CURRENT_DATE
-                )
-                + $2::int * INTERVAL '1 month'
-              )::date,
-              gia = $3,
-              trang_thai = 'hieu_luc'
-            WHERE id = $1
-            RETURNING
-              id,
-              xe_id,
-              bai_xe_id,
-              ngay_bat_dau,
-              ngay_het_han,
-              gia,
-              trang_thai
-            `,
-            [veId, soThang, tong],
-          );
+        const { rows: capNhat } = await client.query(
+          `
+          UPDATE ve_thang
+          SET
+            ngay_het_han = (
+              GREATEST(
+                ngay_het_han,
+                CURRENT_DATE
+              )
+              + $2::int * INTERVAL '1 month'
+            )::date,
+            gia = $3,
+            trang_thai = 'hieu_luc'
+          WHERE id = $1
+          RETURNING
+            id,
+            xe_id,
+            bai_xe_id,
+            ngay_bat_dau,
+            ngay_het_han,
+            gia,
+            trang_thai
+          `,
+          [veId, soThang, tong],
+        );
 
         if (tong > 0) {
           await client.query(
@@ -439,7 +434,7 @@ router.patch(
 
 // =========================================
 // PATCH /api/ve-thang/:id/huy
-// Khách hàng được hủy vé của chính mình
+// Hủy vé tháng
 // =========================================
 
 router.patch(
@@ -447,23 +442,24 @@ router.patch(
   boc(async (req, res) => {
     const veId = layId(req);
 
-    const { id: nguoiDungId, vai_tro: vaiTro } =
-      req.nguoiDung;
+    const {
+      id: nguoiDungId,
+      vai_tro: vaiTro,
+    } = req.nguoiDung;
 
     const quanLy = laQuanLy(vaiTro);
 
     const veDaHuy = await giaoDich(
       async (client) => {
-        // Khóa xe trước, cùng thứ tự với API gia hạn.
-        const { rows: timVe } =
-          await client.query(
-            `
-            SELECT xe_id
-            FROM ve_thang
-            WHERE id = $1
-            `,
-            [veId],
-          );
+        // Tìm xe gắn với vé tháng.
+        const { rows: timVe } = await client.query(
+          `
+          SELECT xe_id
+          FROM ve_thang
+          WHERE id = $1
+          `,
+          [veId],
+        );
 
         if (!timVe[0]) {
           throw new HttpError(
@@ -472,16 +468,17 @@ router.patch(
           );
         }
 
-        const { rows: xeRows } =
-          await client.query(
-            `
-            SELECT id, nguoi_dung_id
-            FROM xe
-            WHERE id = $1
-            FOR UPDATE
-            `,
-            [timVe[0].xe_id],
-          );
+        // Khóa xe để tránh đăng ký hoặc gia hạn
+        // đồng thời trong lúc đang hủy vé.
+        const { rows: xeRows } = await client.query(
+          `
+          SELECT id, nguoi_dung_id
+          FROM xe
+          WHERE id = $1
+          FOR UPDATE
+          `,
+          [timVe[0].xe_id],
+        );
 
         const xe = xeRows[0];
 
@@ -503,19 +500,18 @@ router.patch(
           );
         }
 
-        const { rows: veRows } =
-          await client.query(
-            `
-            SELECT
-              id,
-              trang_thai,
-              ngay_het_han
-            FROM ve_thang
-            WHERE id = $1
-            FOR UPDATE
-            `,
-            [veId],
-          );
+        const { rows: veRows } = await client.query(
+          `
+          SELECT
+            id,
+            trang_thai,
+            ngay_het_han
+          FROM ve_thang
+          WHERE id = $1
+          FOR UPDATE
+          `,
+          [veId],
+        );
 
         const ve = veRows[0];
 
@@ -540,24 +536,23 @@ router.patch(
           );
         }
 
-        const { rows: capNhat } =
-          await client.query(
-            `
-            UPDATE ve_thang
-            SET trang_thai = 'da_huy'
-            WHERE id = $1
-              AND ngay_het_han > CURRENT_DATE
-            RETURNING
-              id,
-              xe_id,
-              bai_xe_id,
-              ngay_bat_dau,
-              ngay_het_han,
-              gia,
-              trang_thai
-            `,
-            [veId],
-          );
+        const { rows: capNhat } = await client.query(
+          `
+          UPDATE ve_thang
+          SET trang_thai = 'da_huy'
+          WHERE id = $1
+            AND ngay_het_han > CURRENT_DATE
+          RETURNING
+            id,
+            xe_id,
+            bai_xe_id,
+            ngay_bat_dau,
+            ngay_het_han,
+            gia,
+            trang_thai
+          `,
+          [veId],
+        );
 
         if (!capNhat[0]) {
           throw new HttpError(
