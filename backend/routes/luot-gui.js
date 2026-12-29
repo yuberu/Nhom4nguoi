@@ -1,7 +1,7 @@
-import express from 'express';
-import QRCode from 'qrcode';
-import pool from '../config/database.js';
-import { xacThuc } from '../middleware/authMiddleware.js';
+const express = require('express');
+const QRCode = require('qrcode');
+const pool = require('../config/database');
+const { xacThuc } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 
@@ -106,4 +106,4 @@ router.get('/:id/qr', async (req, res) => {
     }
 });
 
-export default router;
+module.exports = router;

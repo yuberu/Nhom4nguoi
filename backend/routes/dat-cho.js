@@ -43,7 +43,7 @@ function batBuocThoiGian(value, ten) {
   return date;
 }
 
-// Hàm thực hiện giao dịch PostgreSQL
+// Thực hiện giao dịch PostgreSQL
 async function giaoDich(callback) {
   const client = await pool.connect();
 
@@ -74,7 +74,7 @@ const TRANG_THAI = [
 ];
 
 // GET /api/dat-cho/nhac-thanh-toan
-// Lấy danh sách đơn chưa thanh toán sau 30 phút
+// Lấy đơn chưa thanh toán sau 30 phút
 router.get('/nhac-thanh-toan', boc(async (req, res) => {
   const { id } = req.nguoiDung;
 
@@ -112,18 +112,17 @@ router.get('/nhac-thanh-toan', boc(async (req, res) => {
 }));
 
 // GET /api/dat-cho
-// Lấy danh sách đặt chỗ
+// Lấy danh sách đặt chỗ của người đang đăng nhập
 router.get('/', boc(async (req, res) => {
-  const { id, vai_tro: vaiTro } = req.nguoiDung;
+  const { id } = req.nguoiDung;
 
-  const params = [];
-  const dieuKien = [];
+  const params = [id];
 
-  if (vaiTro === 'khach_hang') {
-    params.push(id);
-    dieuKien.push(`dc.nguoi_dung_id = $${params.length}`);
-  }
+  const dieuKien = [
+    'dc.nguoi_dung_id = $1'
+  ];
 
+  // Lọc theo trạng thái nếu có
   if (req.query.trang_thai) {
     if (!TRANG_THAI.includes(req.query.trang_thai)) {
       throw loi(
@@ -133,12 +132,13 @@ router.get('/', boc(async (req, res) => {
     }
 
     params.push(req.query.trang_thai);
-    dieuKien.push(`dc.trang_thai = $${params.length}`);
+
+    dieuKien.push(
+      `dc.trang_thai = $${params.length}`
+    );
   }
 
-  const where = dieuKien.length
-    ? `WHERE ${dieuKien.join(' AND ')}`
-    : '';
+  const where = `WHERE ${dieuKien.join(' AND ')}`;
 
   const { rows } = await query(
     `SELECT
@@ -168,7 +168,7 @@ router.get('/', boc(async (req, res) => {
 // POST /api/dat-cho
 // Tạo đơn đặt chỗ
 router.post('/', boc(async (req, res) => {
-  const { id, vai_tro: vaiTro } = req.nguoiDung;
+  const { id } = req.nguoiDung;
 
   const xeId = batBuocSoNguyen(
     req.body.xe_id,
@@ -208,10 +208,8 @@ router.post('/', boc(async (req, res) => {
       throw loi(404, 'Không tìm thấy xe');
     }
 
-    if (
-      vaiTro === 'khach_hang' &&
-      xe.nguoi_dung_id !== id
-    ) {
+    // Chỉ được đặt chỗ bằng xe của chính mình
+    if (String(xe.nguoi_dung_id) !== String(id)) {
       throw loi(403, 'Đây không phải xe của bạn');
     }
 
@@ -257,7 +255,7 @@ router.post('/', boc(async (req, res) => {
         trang_thai,
         trang_thai_thanh_toan`,
       [
-        xe.nguoi_dung_id,
+        id,
         xeId,
         choId,
         batDau,
@@ -286,7 +284,7 @@ router.patch('/:id/huy', boc(async (req, res) => {
     'id'
   );
 
-  const { id, vai_tro: vaiTro } = req.nguoiDung;
+  const { id } = req.nguoiDung;
 
   const ketQua = await giaoDich(async (client) => {
     const dc = (
@@ -303,11 +301,12 @@ router.patch('/:id/huy', boc(async (req, res) => {
       throw loi(404, 'Không tìm thấy đặt chỗ');
     }
 
-    if (
-      vaiTro === 'khach_hang' &&
-      dc.nguoi_dung_id !== id
-    ) {
-      throw loi(403, 'Đây không phải đặt chỗ của bạn');
+    // Chỉ được hủy đơn của chính mình
+    if (String(dc.nguoi_dung_id) !== String(id)) {
+      throw loi(
+        403,
+        'Đây không phải đặt chỗ của bạn'
+      );
     }
 
     if (dc.trang_thai !== 'da_dat') {
@@ -321,7 +320,10 @@ router.patch('/:id/huy', boc(async (req, res) => {
       `UPDATE dat_cho
        SET trang_thai = 'da_huy'
        WHERE id = $1
-       RETURNING id, trang_thai`,
+       RETURNING
+         id,
+         trang_thai,
+         trang_thai_thanh_toan`,
       [datChoId]
     );
 
@@ -338,5 +340,45 @@ router.patch('/:id/huy', boc(async (req, res) => {
 
   res.json(ketQua);
 }));
+// PATCH /api/dat-cho/:id/thanh-toan
+// Xác nhận thanh toán mô phỏng
+router.patch('/:id/thanh-toan', boc(async (req, res) => {
+  const datChoId = batBuocSoNguyen(
+    req.params.id,
+    'id'
+  );
 
+  const { id } = req.nguoiDung;
+
+  const { rows } = await query(
+    `UPDATE dat_cho
+     SET trang_thai_thanh_toan = 'da_thanh_toan'
+     WHERE id = $1
+       AND nguoi_dung_id = $2
+       AND trang_thai = 'da_dat'
+       AND trang_thai_thanh_toan = 'chua_thanh_toan'
+     RETURNING
+       id,
+       xe_id,
+       cho_do_id,
+       bat_dau,
+       het_han,
+       trang_thai,
+       trang_thai_thanh_toan`,
+    [datChoId, id]
+  );
+
+  if (rows.length === 0) {
+    throw loi(
+      409,
+      'Đơn không tồn tại, đã thanh toán hoặc không thể thanh toán'
+    );
+  }
+
+  res.json({
+    thanhCong: true,
+    thongBao: 'Xác nhận thanh toán mô phỏng thành công',
+    duLieu: rows[0],
+  });
+}));
 module.exports = router;
