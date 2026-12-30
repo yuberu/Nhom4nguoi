@@ -15,6 +15,11 @@ function boc(fn) {
 
 // Kiểm tra ID
 function layId(value, ten = 'id') {
+  // Hỗ trợ cả layId(req) và layId(req.params.id)
+  if (value && typeof value === 'object') {
+    value = value.params?.id;
+  }
+
   const number = Number(value);
 
   if (!Number.isInteger(number) || number <= 0) {

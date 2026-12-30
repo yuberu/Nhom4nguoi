@@ -41,6 +41,8 @@ app.get('/health', async (req, res) => {
       database: 'Connected',
     });
   } catch (err) {
+    console.error('Lỗi kết nối database:', err.message);
+
     res.status(503).json({
       loi: 'Không kết nối được database',
     });

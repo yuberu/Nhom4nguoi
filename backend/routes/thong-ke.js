@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const { query } = require('../db');
-const { xacThuc, phanQuyen } = require('../middleware/auth');
+const { xacThuc, phanQuyen } = require('../middleware/authMiddleware');
 const { HttpError, boc, layId, batBuocTrongDanhSach } = require('../utils/http');
 
 router.use(xacThuc, phanQuyen('admin'));
