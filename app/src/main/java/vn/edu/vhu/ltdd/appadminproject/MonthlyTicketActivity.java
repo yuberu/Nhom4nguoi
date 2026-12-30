@@ -1,375 +1,249 @@
 package vn.edu.vhu.ltdd.appadminproject;
 
-import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.ViewGroup;
-import android.widget.EditText;
+import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
+
+import okhttp3.ResponseBody;
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
 
 public class MonthlyTicketActivity extends AppCompatActivity {
 
-    private static final String PREF_NAME = "monthly_tickets_prefs";
-    private static final String KEY_TICKETS = "tickets_json";
-
-    private static class TicketItem {
-        String id;
+    private static class TicketRow {
+        int remoteId;
+        String localId;
         String plate;
         String owner;
-        int days;
+        int daysLeft;
         String status; // PENDING | APPROVED | REJECTED
-
-        JSONObject toJson() {
-            JSONObject o = new JSONObject();
-            try {
-                o.put("id", id);
-                o.put("plate", plate);
-                o.put("owner", owner);
-                o.put("days", days);
-                o.put("status", status);
-            } catch (Exception ignored) {
-            }
-            return o;
-        }
-
-        static TicketItem fromJson(JSONObject o) {
-            TicketItem t = new TicketItem();
-            t.id = o.optString("id", String.valueOf(System.currentTimeMillis()));
-            t.plate = o.optString("plate", "");
-            t.owner = o.optString("owner", "");
-            t.days = o.optInt("days", 30);
-            t.status = o.optString("status", "PENDING");
-            return t;
-        }
     }
 
+    private LinearLayout listContainer;
+    private Button chipExp, chipPending;
+    private String mode = "ALL"; // ALL | EXPIRING | PENDING
+    private final List<TicketRow> items = new ArrayList<>();
     private ParkingStore store;
-    private EditText edtTicketPlate, edtTicketOwner;
-    private TextView tvPendingHeader, tvApprovedHeader;
-    private LinearLayout containerPendingTickets, containerApprovedTickets;
-    private final List<TicketItem> tickets = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_monthly_ticket);
-
         store = new ParkingStore(this);
-
-        edtTicketPlate = findViewById(R.id.edtTicketPlate);
-        edtTicketOwner = findViewById(R.id.edtTicketOwner);
-        tvPendingHeader = findViewById(R.id.tvPendingHeader);
-        tvApprovedHeader = findViewById(R.id.tvApprovedHeader);
-        containerPendingTickets = findViewById(R.id.containerPendingTickets);
-        containerApprovedTickets = findViewById(R.id.containerApprovedTickets);
-
-        findViewById(R.id.btnBackTicket).setOnClickListener(v -> finish());
-
-        findViewById(R.id.btnAddTicket).setOnClickListener(v -> {
-            String plate = edtTicketPlate.getText().toString().trim().toUpperCase(Locale.ROOT);
-            String owner = edtTicketOwner.getText().toString().trim();
-            if (plate.isEmpty()) {
-                edtTicketPlate.setError("Nhập biển số xe");
-                return;
-            }
-            if (owner.isEmpty()) {
-                edtTicketOwner.setError("Nhập tên chủ xe");
-                return;
-            }
-
-            TicketItem item = new TicketItem();
-            item.id = "T" + System.currentTimeMillis();
-            item.plate = plate;
-            item.owner = owner;
-            item.days = 30;
-            item.status = "PENDING";
-
-            tickets.add(0, item);
-            saveTicketsToPrefs();
-            trySyncStoreAdd(plate, owner, 30);
-
-            edtTicketPlate.setText("");
-            edtTicketOwner.setText("");
-            Toast.makeText(this, "Đã thêm vé chờ duyệt cho " + plate, Toast.LENGTH_SHORT).show();
-            renderTicketLists();
-        });
-
+        buildUi();
         loadTickets();
-        renderTicketLists();
+    }
+
+    private void buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#F5F7FB"));
+        root.setPadding(dp(14), dp(14), dp(14), dp(14));
+
+        TextView title = new TextView(this);
+        title.setText("Vé tháng");
+        title.setTextSize(20f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(Color.parseColor("#0F172A"));
+        root.addView(title);
+
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setPadding(0, dp(10), 0, dp(10));
+        chipExp = new Button(this);
+        chipExp.setText("Sắp hết");
+        chipExp.setAllCaps(false);
+        chipExp.setOnClickListener(v -> { mode = "EXPIRING".equals(mode) ? "ALL" : "EXPIRING"; refreshChips(); render(); });
+
+        chipPending = new Button(this);
+        chipPending.setText("Chờ duyệt");
+        chipPending.setAllCaps(false);
+        chipPending.setOnClickListener(v -> { mode = "PENDING".equals(mode) ? "ALL" : "PENDING"; refreshChips(); render(); });
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(38), 1f);
+        lp.rightMargin = dp(8);
+        chips.addView(chipExp, lp);
+        chips.addView(chipPending, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        root.addView(chips);
+
+        ScrollView scroll = new ScrollView(this);
+        listContainer = new LinearLayout(this);
+        listContainer.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(listContainer);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        setContentView(root);
+        refreshChips();
+    }
+
+    private void refreshChips() {
+        chipExp.setBackgroundResource("EXPIRING".equals(mode) ? R.drawable.bg_chip_active : R.drawable.bg_chip_idle);
+        chipPending.setBackgroundResource("PENDING".equals(mode) ? R.drawable.bg_chip_active : R.drawable.bg_chip_idle);
     }
 
     private void loadTickets() {
-        tickets.clear();
-        SharedPreferences prefs = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
-        String raw = prefs.getString(KEY_TICKETS, "");
-        if (raw != null && !raw.trim().isEmpty()) {
-            try {
-                JSONArray arr = new JSONArray(raw);
-                for (int i = 0; i < arr.length(); i++) {
-                    tickets.add(TicketItem.fromJson(arr.getJSONObject(i)));
+        RetrofitClient.getApiService(this).getMonthlyTickets().enqueue(new Callback<ResponseBody>() {
+            @Override
+            public void onResponse(Call<ResponseBody> call, Response<ResponseBody> response) {
+                if (!response.isSuccessful() || response.body() == null) {
+                    loadLocal();
+                    return;
                 }
-                return;
-            } catch (Exception ignored) {
-            }
-        }
-
-        // Thử seed từ ParkingStore qua reflection nếu có
-        try {
-            Method m = store.getClass().getMethod("getMonthlyTickets");
-            Object res = m.invoke(store);
-            if (res instanceof Collection<?>) {
-                int idx = 1;
-                for (Object obj : (Collection<?>) res) {
-                    if (obj == null) continue;
-                    TicketItem t = new TicketItem();
-                    t.id = readStringField(obj, "id", "T" + idx++);
-                    t.plate = readStringField(obj, "plate", "");
-                    t.owner = readStringField(obj, "owner", "");
-                    t.days = readIntField(obj, "days", 30);
-                    t.status = readStringField(obj, "status", "PENDING");
-                    if (!t.plate.isEmpty() || !t.owner.isEmpty()) {
-                        tickets.add(t);
+                try (ResponseBody rb = response.body()) {
+                    JSONArray arr = extractArray(rb.string(), "ve_thang");
+                    items.clear();
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.getJSONObject(i);
+                        TicketRow r = new TicketRow();
+                        r.remoteId = o.optInt("id", -1);
+                        r.plate = o.optString("bien_so", "");
+                        r.owner = o.optString("chu_xe", "Khách hàng");
+                        r.daysLeft = o.optInt("so_ngay_con_lai", 30);
+                        String st = o.optString("trang_thai", "cho_duyet").toLowerCase();
+                        r.status = st.contains("huy") || st.contains("tu_choi") ? "REJECTED"
+                                : (st.contains("cho") ? "PENDING" : "APPROVED");
+                        items.add(r);
                     }
+                    if (items.isEmpty()) loadLocal();
+                    else render();
+                } catch (Exception e) {
+                    loadLocal();
                 }
             }
-        } catch (Exception ignored) {
-        }
 
-        // Dữ liệu mẫu lần đầu để test luồng duyệt ngay
-        if (tickets.isEmpty()) {
-            tickets.add(makeSample("T1", "52H-231.21", "Gail viet goc tay", 30, "PENDING"));
-            tickets.add(makeSample("T2", "51G-999.99", "Phạm Thị Dung", 30, "REJECTED"));
-            tickets.add(makeSample("T3", "59A-123.45", "Lê Văn Cường", 7, "APPROVED"));
-            tickets.add(makeSample("T4", "59B2-222.22", "Hoàng Văn Em", 42, "APPROVED"));
-            saveTicketsToPrefs();
-        }
-    }
-
-    private TicketItem makeSample(String id, String plate, String owner, int days, String status) {
-        TicketItem t = new TicketItem();
-        t.id = id;
-        t.plate = plate;
-        t.owner = owner;
-        t.days = days;
-        t.status = status;
-        return t;
-    }
-
-    private void saveTicketsToPrefs() {
-        JSONArray arr = new JSONArray();
-        for (TicketItem t : tickets) {
-            arr.put(t.toJson());
-        }
-        getSharedPreferences(PREF_NAME, MODE_PRIVATE)
-                .edit()
-                .putString(KEY_TICKETS, arr.toString())
-                .apply();
-    }
-
-    private void trySyncStoreAdd(String plate, String owner, int days) {
-        try {
-            Method m = store.getClass().getMethod("addMonthlyTicket", String.class, String.class, int.class, String.class);
-            m.invoke(store, plate, owner, days, "admin");
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void trySyncStoreStatus(String id, String status) {
-        try {
-            Method m = store.getClass().getMethod("updateTicketStatus", String.class, String.class, String.class);
-            m.invoke(store, id, status, "admin");
-        } catch (Exception ignored) {
-        }
-    }
-
-    private String readStringField(Object obj, String name, String fallback) {
-        try {
-            Field f = obj.getClass().getField(name);
-            Object v = f.get(obj);
-            return v != null ? String.valueOf(v) : fallback;
-        } catch (Exception ignored) {
-            return fallback;
-        }
-    }
-
-    private int readIntField(Object obj, String name, int fallback) {
-        try {
-            Field f = obj.getClass().getField(name);
-            return f.getInt(obj);
-        } catch (Exception ignored) {
-            return fallback;
-        }
-    }
-
-    private void renderTicketLists() {
-        containerPendingTickets.removeAllViews();
-        containerApprovedTickets.removeAllViews();
-
-        int pendingCount = 0;
-        int approvedCount = 0;
-
-        for (TicketItem t : tickets) {
-            if ("APPROVED".equalsIgnoreCase(t.status)) {
-                approvedCount++;
-                containerApprovedTickets.addView(buildApprovedRow(t));
-            } else {
-                pendingCount++;
-                containerPendingTickets.addView(buildPendingRow(t));
+            @Override
+            public void onFailure(Call<ResponseBody> call, Throwable t) {
+                loadLocal();
             }
+        });
+    }
+
+    private void loadLocal() {
+        items.clear();
+        for (ParkingStore.MonthlyTicket t : store.getTickets()) {
+            TicketRow r = new TicketRow();
+            r.remoteId = -1;
+            r.localId = t.id;
+            r.plate = t.plate;
+            r.owner = t.owner;
+            r.daysLeft = t.daysLeft;
+            r.status = t.status;
+            items.add(r);
         }
+        render();
+    }
 
-        tvPendingHeader.setText("DANH SÁCH CHỜ DUYỆT (" + pendingCount + ") • Bấm vào để duyệt");
-        tvApprovedHeader.setText("DANH SÁCH NGƯỜI ĐÃ ĐƯỢC DUYỆT (" + approvedCount + ")");
+    private void render() {
+        listContainer.removeAllViews();
+        for (TicketRow r : items) {
+            if ("EXPIRING".equals(mode) && r.daysLeft > 10) continue;
+            if ("PENDING".equals(mode) && !"PENDING".equals(r.status)) continue;
 
-        if (pendingCount == 0) {
-            containerPendingTickets.addView(buildEmptyHint("Không còn vé tháng nào đang chờ duyệt."));
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackgroundResource(R.drawable.bg_card_light);
+            card.setPadding(dp(14), dp(12), dp(14), dp(12));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(10);
+            card.setLayoutParams(lp);
+
+            LinearLayout top = new LinearLayout(this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView tvPlate = new TextView(this);
+            tvPlate.setText(r.plate);
+            tvPlate.setTextSize(15f);
+            tvPlate.setTypeface(Typeface.DEFAULT_BOLD);
+            tvPlate.setTextColor(Color.parseColor("#0F172A"));
+            top.addView(tvPlate, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView tvBadge = new TextView(this);
+            tvBadge.setText("PENDING".equals(r.status) ? "Chờ duyệt" : ("APPROVED".equals(r.status) ? "Còn " + r.daysLeft + " ngày" : "Đã hủy"));
+            tvBadge.setTextSize(12f);
+            tvBadge.setTypeface(Typeface.DEFAULT_BOLD);
+            tvBadge.setBackgroundResource("PENDING".equals(r.status) ? R.drawable.bg_slot_reserved : R.drawable.bg_slot_free);
+            tvBadge.setPadding(dp(10), dp(4), dp(10), dp(4));
+            top.addView(tvBadge);
+
+            TextView tvSub = new TextView(this);
+            tvSub.setText(r.owner + " • " + r.daysLeft + " ngày");
+            tvSub.setTextColor(Color.parseColor("#64748B"));
+            tvSub.setTextSize(12f);
+
+            card.addView(top);
+            card.addView(tvSub);
+
+            if ("PENDING".equals(r.status)) {
+                LinearLayout actions = new LinearLayout(this);
+                actions.setOrientation(LinearLayout.HORIZONTAL);
+                actions.setPadding(0, dp(8), 0, 0);
+
+                Button btnApprove = new Button(this);
+                btnApprove.setText("Duyệt");
+                btnApprove.setAllCaps(false);
+                btnApprove.setBackgroundResource(R.drawable.bg_chip_active);
+                btnApprove.setTextColor(Color.parseColor("#1D4ED8"));
+                btnApprove.setOnClickListener(v -> {
+                    r.status = "APPROVED";
+                    if (r.localId != null) store.updateTicketStatus(r.localId, "APPROVED", "admin");
+                    render();
+                });
+
+                Button btnReject = new Button(this);
+                btnReject.setText("Từ chối");
+                btnReject.setAllCaps(false);
+                btnReject.setBackgroundResource(R.drawable.bg_chip_idle);
+                btnReject.setOnClickListener(v -> {
+                    if (r.remoteId > 0) {
+                        RetrofitClient.getApiService(this).cancelMonthlyTicket(r.remoteId).enqueue(new Callback<ResponseBody>() {
+                            @Override public void onResponse(Call<ResponseBody> call, Response<ResponseBody> response) { loadTickets(); }
+                            @Override public void onFailure(Call<ResponseBody> call, Throwable t) { Toast.makeText(MonthlyTicketActivity.this, "Lỗi mạng", Toast.LENGTH_SHORT).show(); }
+                        });
+                    } else if (r.localId != null) {
+                        store.updateTicketStatus(r.localId, "REJECTED", "admin");
+                        loadLocal();
+                    }
+                });
+
+                LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(0, dp(36), 1f);
+                bLp.rightMargin = dp(8);
+                actions.addView(btnApprove, bLp);
+                actions.addView(btnReject, new LinearLayout.LayoutParams(0, dp(36), 1f));
+                card.addView(actions);
+            }
+            listContainer.addView(card);
         }
-        if (approvedCount == 0) {
-            containerApprovedTickets.addView(buildEmptyHint("Chưa có vé tháng nào được duyệt."));
-        }
     }
 
-    private LinearLayout buildPendingRow(TicketItem t) {
-        LinearLayout card = createCardContainer("#E60D2847", "#FBBF24");
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-
-        LinearLayout info = new LinearLayout(this);
-        info.setOrientation(LinearLayout.VERTICAL);
-        info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView tvMain = new TextView(this);
-        tvMain.setText(t.plate + " • " + t.owner);
-        tvMain.setTextColor(Color.WHITE);
-        tvMain.setTextSize(14f);
-        tvMain.setTypeface(null, Typeface.BOLD);
-
-        boolean isRejected = "REJECTED".equalsIgnoreCase(t.status);
-        TextView tvSub = new TextView(this);
-        tvSub.setText("Gói " + t.days + " ngày  |  " + (isRejected ? "Đã từ chối (bấm duyệt lại)" : "Đang chờ duyệt"));
-        tvSub.setTextColor(isRejected ? Color.parseColor("#FCA5A5") : Color.parseColor("#CBD5E1"));
-        tvSub.setTextSize(12f);
-
-        info.addView(tvMain);
-        info.addView(tvSub);
-
-        TextView badge = new TextView(this);
-        badge.setText(isRejected ? "TỪ CHỐI" : "CHỜ DUYỆT");
-        badge.setTextColor(isRejected ? Color.parseColor("#FCA5A5") : Color.parseColor("#FDE047"));
-        badge.setTextSize(11f);
-        badge.setTypeface(null, Typeface.BOLD);
-        badge.setPadding(16, 8, 16, 8);
-        badge.setBackground(makePillBg(isRejected ? "#450A0A" : "#422006", isRejected ? "#EF4444" : "#F59E0B"));
-
-        card.addView(info);
-        card.addView(badge);
-
-        card.setOnClickListener(v -> showApproveDialog(t));
-        return card;
+    private JSONArray extractArray(String raw, String key) {
+        try {
+            String t = raw.trim();
+            if (t.startsWith("[")) return new JSONArray(t);
+            JSONObject obj = new JSONObject(t);
+            if (obj.optJSONArray(key) != null) return obj.getJSONArray(key);
+            JSONObject data = obj.optJSONObject("data");
+            if (data != null && data.optJSONArray(key) != null) return data.getJSONArray(key);
+            if (obj.optJSONArray("data") != null) return obj.getJSONArray("data");
+        } catch (Exception ignored) { }
+        return new JSONArray();
     }
 
-    private LinearLayout buildApprovedRow(TicketItem t) {
-        LinearLayout card = createCardContainer("#E60A253D", "#22C55E");
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-
-        LinearLayout info = new LinearLayout(this);
-        info.setOrientation(LinearLayout.VERTICAL);
-        info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView tvMain = new TextView(this);
-        tvMain.setText(t.plate + " • " + t.owner);
-        tvMain.setTextColor(Color.WHITE);
-        tvMain.setTextSize(14f);
-        tvMain.setTypeface(null, Typeface.BOLD);
-
-        TextView tvSub = new TextView(this);
-        tvSub.setText("Thời hạn: " + t.days + " ngày • Hiệu lực vé tháng");
-        tvSub.setTextColor(Color.parseColor("#94A3B8"));
-        tvSub.setTextSize(12f);
-
-        info.addView(tvMain);
-        info.addView(tvSub);
-
-        TextView badgeApproved = new TextView(this);
-        badgeApproved.setText("✓ Đã duyệt");
-        badgeApproved.setTextColor(Color.parseColor("#4ADE80"));
-        badgeApproved.setTextSize(11f);
-        badgeApproved.setTypeface(null, Typeface.BOLD);
-        badgeApproved.setPadding(16, 8, 16, 8);
-        badgeApproved.setBackground(makePillBg("#052E16", "#22C55E"));
-
-        card.addView(info);
-        card.addView(badgeApproved);
-        return card;
-    }
-
-    private void showApproveDialog(TicketItem t) {
-        new AlertDialog.Builder(this)
-                .setTitle("Xét duyệt vé tháng")
-                .setMessage("Biển số: " + t.plate + "\nChủ xe: " + t.owner + "\nThời hạn: " + t.days + " ngày")
-                .setPositiveButton("Duyệt vé", (d, w) -> {
-                    t.status = "APPROVED";
-                    saveTicketsToPrefs();
-                    trySyncStoreStatus(t.id, "APPROVED");
-                    Toast.makeText(this, "Đã duyệt vé " + t.plate, Toast.LENGTH_SHORT).show();
-                    renderTicketLists();
-                })
-                .setNegativeButton("Từ chối", (d, w) -> {
-                    t.status = "REJECTED";
-                    saveTicketsToPrefs();
-                    trySyncStoreStatus(t.id, "REJECTED");
-                    Toast.makeText(this, "Đã từ chối vé " + t.plate, Toast.LENGTH_SHORT).show();
-                    renderTicketLists();
-                })
-                .setNeutralButton("Đóng", null)
-                .show();
-    }
-
-    private TextView buildEmptyHint(String msg) {
-        TextView tv = new TextView(this);
-        tv.setText(msg);
-        tv.setTextColor(Color.parseColor("#94A3B8"));
-        tv.setTextSize(12f);
-        tv.setPadding(12, 14, 12, 14);
-        tv.setBackground(makePillBg("#B30B2239", "#334155"));
-        return tv;
-    }
-
-    private LinearLayout createCardContainer(String fillHex, String strokeHex) {
-        LinearLayout card = new LinearLayout(this);
-        card.setPadding(24, 20, 24, 20);
-        card.setBackground(makePillBg(fillHex, strokeHex));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = 14;
-        card.setLayoutParams(lp);
-        return card;
-    }
-
-    private GradientDrawable makePillBg(String fillHex, String strokeHex) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(Color.parseColor(fillHex));
-        gd.setCornerRadius(20f);
-        gd.setStroke(2, Color.parseColor(strokeHex));
-        return gd;
-    }
+    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 }

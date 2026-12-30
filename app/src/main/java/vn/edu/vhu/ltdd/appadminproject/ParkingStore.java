@@ -66,7 +66,7 @@ public class ParkingStore {
                     .putInt(KEY_CAR_SLOTS, 20)
                     .putLong(KEY_CAR_FEE, 20000L)
                     .putLong(KEY_MOTO_FEE, 5000L)
-                    .putString(KEY_BASE_URL, "https://your-render-api.onrender.com/")
+                    .putString(KEY_BASE_URL, "https://bai-giu-xe.onrender.com/")
                     .apply();
         }
         if (!prefs.contains(KEY_VEHICLES)) {
@@ -85,8 +85,9 @@ public class ParkingStore {
             prefs.edit().putString(KEY_TICKETS, arr.toString()).apply();
         }
         if (!prefs.contains(KEY_LOGS)) {
+            String stamp = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(new Date());
             JSONArray arr = new JSONArray();
-            arr.put("Khởi tạo hệ thống bãi 50 chỗ (20 ô tô, 30 xe máy)");
+            arr.put("[" + stamp + "] [HỆ THỐNG] Khởi tạo hệ thống bãi 50 chỗ (20 ô tô, 30 xe máy)");
             prefs.edit().putString(KEY_LOGS, arr.toString()).apply();
         }
     }
@@ -112,13 +113,13 @@ public class ParkingStore {
     }
 
     public String getBaseUrl() {
-        return prefs.getString(KEY_BASE_URL, "https://your-render-api.onrender.com/");
+        return prefs.getString(KEY_BASE_URL, "https://bai-giu-xe.onrender.com/");
     }
 
     public void saveConfig(int totalSlots, int carSlots, long carFee, long motoFee, String baseUrl, String actor) {
         String cleanUrl = baseUrl == null ? "" : baseUrl.trim();
         if (cleanUrl.isEmpty()) {
-            cleanUrl = "https://your-render-api.onrender.com/";
+            cleanUrl = "https://bai-giu-xe.onrender.com/";
         } else if (!cleanUrl.endsWith("/")) {
             cleanUrl = cleanUrl + "/";
         }
@@ -134,7 +135,7 @@ public class ParkingStore {
                 .putLong(KEY_MOTO_FEE, safeMotoFee)
                 .putString(KEY_BASE_URL, cleanUrl)
                 .apply();
-        addLog(actor + " cập nhật cấu hình: " + safeTotal + " chỗ, giá ô tô " + formatMoney(safeCarFee) + "/h");
+        addLogWithActor(actor, "ĐỔI GIÁ", safeTotal + " chỗ, giá ô tô " + formatMoney(safeCarFee) + "/h");
     }
 
     public List<VehicleRecord> getVehicles() {
@@ -198,7 +199,7 @@ public class ParkingStore {
         v.paymentMethod = "";
         list.add(0, v);
         saveVehicles(list);
-        addLog(actor + " cho xe " + cleanPlate + " vào ô " + slot);
+        addLogWithActor(actor, "XE VÀO", "Biển " + cleanPlate + " vào ô " + slot);
         return v;
     }
 
@@ -223,7 +224,7 @@ public class ParkingStore {
         }
         if (target != null) {
             saveVehicles(list);
-            addLog(actor + " xuất xe " + cleanPlate + " (" + paymentMethod + ", " + formatMoney(fee) + ")");
+            addLogWithActor(actor, "XE RA", "Biển " + cleanPlate + " (" + paymentMethod + ", " + formatMoney(fee) + ")");
         }
         return target;
     }
@@ -262,7 +263,7 @@ public class ParkingStore {
         for (MonthlyTicket t : list) {
             if (t.id.equals(id)) {
                 t.status = status;
-                addLog(actor + " " + ("APPROVED".equals(status) ? "DUYỆT" : "TỪ CHỐI") + " vé tháng " + t.plate);
+                addLogWithActor(actor, "VÉ THÁNG", ("APPROVED".equals(status) ? "DUYỆT" : "TỪ CHỐI") + " vé " + t.plate);
             }
             arr.put(toTicketJson(t.id, t.plate, t.owner, t.type, t.daysLeft, t.status));
         }
@@ -285,7 +286,7 @@ public class ParkingStore {
             arr.put(toTicketJson(item.id, item.plate, item.owner, item.type, item.daysLeft, item.status));
         }
         prefs.edit().putString(KEY_TICKETS, arr.toString()).apply();
-        addLog(actor + " tạo vé tháng cho " + t.plate);
+        addLogWithActor(actor, "VÉ THÁNG", "Tạo vé cho " + t.plate);
     }
 
     public long[] getWeeklyGmvSeries() {
@@ -326,12 +327,20 @@ public class ParkingStore {
     }
 
     public void addLog(String message) {
-        String stamp = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
+        String stamp = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(new Date());
+        String clean = message == null ? "" : message.trim();
+        String line = clean.startsWith("[") ? clean : ("[" + stamp + "] " + clean);
         List<String> logs = getLogs();
-        logs.add(0, "[" + stamp + "] " + message);
+        logs.add(0, line);
         JSONArray arr = new JSONArray();
-        for (int i = 0; i < Math.min(logs.size(), 100); i++) arr.put(logs.get(i));
-        prefs.edit().putString(KEY_LOGS, arr.toString()).apply();
+        for (int i = 0; i < Math.min(logs.size(), 250); i++) arr.put(logs.get(i));
+        prefs.edit().putString(KEY_LOGS, arr.toString()).commit();
+    }
+
+    public void addLogWithActor(String actor, String tag, String detail) {
+        String who = (actor == null || actor.trim().isEmpty()) ? "system" : actor.trim();
+        String type = (tag == null || tag.trim().isEmpty()) ? "THAO TÁC" : tag.trim();
+        addLog("[" + type + "] " + who + ": " + (detail == null ? "" : detail.trim()));
     }
 
     public String buildInvoiceText(VehicleRecord v, long fee, String method) {

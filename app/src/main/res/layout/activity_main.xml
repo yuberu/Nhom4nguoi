@@ -4,40 +4,39 @@
     android:id="@+id/drawerLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_app_wallpaper">
+    android:background="@color/bg_light">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#8C07192C"
         android:orientation="vertical">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="56dp"
-            android:background="#CC1F77B4"
+            android:background="@color/surface_white"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="10dp">
+            android:paddingHorizontal="12dp">
 
             <ImageButton
                 android:id="@+id/btnMenu"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:background="@android:color/transparent"
+                android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Menu"
                 android:src="@android:drawable/ic_menu_sort_by_size"
-                app:tint="#FFFFFF" />
+                app:tint="@color/text_primary" />
 
             <ImageButton
                 android:id="@+id/btnTabBack"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:background="@android:color/transparent"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Quay lại"
-                android:src="@android:drawable/ic_media_previous"
+                android:src="@android:drawable/ic_menu_revert"
                 android:visibility="gone"
-                app:tint="#FFFFFF" />
+                app:tint="@color/primary_blue" />
 
             <TextView
                 android:id="@+id/tvTopTitle"
@@ -46,7 +45,7 @@
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:text="Tổng quan"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/text_primary"
                 android:textSize="18sp"
                 android:textStyle="bold" />
 
@@ -54,29 +53,33 @@
                 android:id="@+id/tvRoleBadge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="#40000000"
+                android:background="@drawable/bg_chip_active"
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="4dp"
                 android:text="Quản trị"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/primary_blue"
+                android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/border_gray" />
 
         <ScrollView
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:background="@android:color/transparent"
             android:fillViewport="true">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@android:color/transparent"
                 android:orientation="vertical"
-                android:padding="12dp">
+                android:padding="14dp">
 
-                <!-- TỔNG QUAN -->
+                <!-- TAB 1: TỔNG QUAN -->
                 <LinearLayout
                     android:id="@+id/sectionDashboard"
                     android:layout_width="match_parent"
@@ -86,217 +89,305 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:baselineAligned="false"
-                        android:orientation="horizontal">
+                        android:background="@drawable/bg_card_light"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Công suất bãi"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp" />
 
                         <LinearLayout
-                            android:id="@+id/boxOccupancy"
-                            android:layout_width="0dp"
-                            android:layout_height="170dp"
-                            android:layout_marginEnd="6dp"
-                            android:layout_weight="1"
-                            android:background="#E00B2239"
-                            android:gravity="center"
-                            android:orientation="vertical"
-                            android:padding="8dp" />
+                            android:layout_width="match_parent"
+                            android:layout_height="120dp"
+                            android:layout_marginTop="6dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
 
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="170dp"
-                            android:layout_marginStart="6dp"
-                            android:layout_weight="1"
-                            android:background="#E00B2239"
-                            android:orientation="vertical"
-                            android:padding="8dp">
+                            <LinearLayout
+                                android:id="@+id/boxOccupancy"
+                                android:layout_width="110dp"
+                                android:layout_height="110dp"
+                                android:orientation="vertical" />
 
                             <TextView
-                                android:id="@+id/tvMiniMapTitle"
-                                android:layout_width="wrap_content"
+                                android:id="@+id/tvSummaryStats"
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:text="Chỗ trống (Đỏ = Đỗ)"
-                                android:textColor="#FFFFFF"
-                                android:textSize="12sp"
-                                android:textStyle="bold" />
-
-                            <GridLayout
-                                android:id="@+id/gridMiniSlots"
-                                android:layout_width="match_parent"
-                                android:layout_height="match_parent"
-                                android:layout_marginTop="6dp"
-                                android:columnCount="10" />
+                                android:layout_marginStart="12dp"
+                                android:layout_weight="1"
+                                android:textColor="@color/text_primary"
+                                android:textSize="13sp" />
                         </LinearLayout>
                     </LinearLayout>
 
-                    <TextView
-                        android:id="@+id/tvSummaryStats"
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:background="#E00B2239"
-                        android:padding="12dp"
-                        android:textColor="#FFFFFF"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_card_light"
+                        android:orientation="vertical"
+                        android:padding="14dp">
 
-                    <Button
-                        android:id="@+id/btnQuickReports"
-                        android:layout_width="match_parent"
-                        android:layout_height="50dp"
-                        android:layout_marginTop="10dp"
-                        android:backgroundTint="#1F77B4"
-                        android:drawableStart="@android:drawable/ic_menu_recent_history"
-                        android:drawablePadding="10dp"
-                        android:gravity="start|center_vertical"
-                        android:text="BÁO CÁO &amp; BIỂU ĐỒ"
-                        android:textColor="#FFFFFF"
-                        android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/tvMiniMapTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Trống 0 • Đỗ 0"
+                            android:textColor="@color/text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
 
-                    <Button
-                        android:id="@+id/btnQuickAudit"
-                        android:layout_width="match_parent"
-                        android:layout_height="50dp"
-                        android:layout_marginTop="8dp"
-                        android:backgroundTint="#1F77B4"
-                        android:drawableStart="@android:drawable/ic_menu_agenda"
-                        android:drawablePadding="10dp"
-                        android:gravity="start|center_vertical"
-                        android:text="NHẬT KÝ THAO TÁC"
-                        android:textColor="#FFFFFF"
-                        android:textStyle="bold" />
+                        <GridLayout
+                            android:id="@+id/gridMiniSlots"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:columnCount="10" />
+                    </LinearLayout>
 
-                    <Button
-                        android:id="@+id/btnQuickStaff"
-                        android:layout_width="match_parent"
-                        android:layout_height="50dp"
-                        android:layout_marginTop="8dp"
-                        android:backgroundTint="#1F77B4"
-                        android:drawableStart="@android:drawable/ic_menu_myplaces"
-                        android:drawablePadding="10dp"
-                        android:gravity="start|center_vertical"
-                        android:text="NHÂN SỰ &amp; CA TRỰC (QUẢN TRỊ)"
-                        android:textColor="#FFFFFF"
-                        android:textStyle="bold" />
-
-                    <Button
-                        android:id="@+id/btnQuickPricing"
-                        android:layout_width="match_parent"
-                        android:layout_height="50dp"
-                        android:layout_marginTop="8dp"
-                        android:backgroundTint="#1F77B4"
-                        android:drawableStart="@android:drawable/ic_menu_preferences"
-                        android:drawablePadding="10dp"
-                        android:gravity="start|center_vertical"
-                        android:text="CÀI ĐẶT BẢNG GIÁ (QUẢN TRỊ)"
-                        android:textColor="#FFFFFF"
-                        android:textStyle="bold" />
-
-                    <!-- 4 CAMERA QUAN SÁT -->
-                    <TextView
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:text="CAMERA QUAN SÁT BÃI XE (4 KÊNH)"
-                        android:textColor="#FFFFFF"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnQuickReports"
+                            android:layout_width="0dp"
+                            android:layout_height="44dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_card_light"
+                            android:text="Báo cáo"
+                            android:textAllCaps="false"
+                            android:textColor="@color/text_primary"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnQuickAudit"
+                            android:layout_width="0dp"
+                            android:layout_height="44dp"
+                            android:layout_marginHorizontal="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_card_light"
+                            android:text="Nhật ký"
+                            android:textAllCaps="false"
+                            android:textColor="@color/text_primary"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnQuickStaff"
+                            android:layout_width="0dp"
+                            android:layout_height="44dp"
+                            android:layout_marginHorizontal="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_card_light"
+                            android:text="Nhân sự"
+                            android:textAllCaps="false"
+                            android:textColor="@color/text_primary"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnQuickPricing"
+                            android:layout_width="0dp"
+                            android:layout_height="44dp"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_card_light"
+                            android:text="Giá"
+                            android:textAllCaps="false"
+                            android:textColor="@color/text_primary"
+                            android:textStyle="bold" />
+                    </LinearLayout>
 
                     <GridLayout
                         android:id="@+id/gridCameras"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="12dp"
                         android:columnCount="2" />
                 </LinearLayout>
 
-                <!-- SƠ ĐỒ BÃI -->
+                <!-- TAB 2: SƠ ĐỒ BÃI -->
                 <LinearLayout
                     android:id="@+id/sectionMap"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="#D90B2239"
                     android:orientation="vertical"
-                    android:padding="10dp"
                     android:visibility="gone">
 
                     <TextView
                         android:id="@+id/tvMapHeader"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:textColor="#FFFFFF"
+                        android:background="@drawable/bg_card_light"
+                        android:padding="12dp"
+                        android:text="Đang tải sơ đồ bãi..."
+                        android:textColor="@color/text_primary"
                         android:textStyle="bold" />
 
                     <GridLayout
                         android:id="@+id/gridSlots"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:columnCount="5" />
+                        android:layout_marginTop="10dp"
+                        android:columnCount="4" />
                 </LinearLayout>
 
-                <!-- QUÉT QR -->
+                <!-- TAB 3: QUÉT QR VÀO / RA -->
                 <LinearLayout
                     android:id="@+id/sectionQr"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="#D90B2239"
                     android:orientation="vertical"
-                    android:padding="12dp"
                     android:visibility="gone">
-
-                    <androidx.camera.view.PreviewView
-                        android:id="@+id/previewView"
-                        android:layout_width="match_parent"
-                        android:layout_height="220dp" />
-
-                    <Spinner
-                        android:id="@+id/spVehicleType"
-                        android:layout_width="match_parent"
-                        android:layout_height="46dp"
-                        android:layout_marginTop="10dp"
-                        android:background="#FFFFFF" />
-
-                    <EditText
-                        android:id="@+id/edtPlateQr"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:layout_marginTop="8dp"
-                        android:background="#FFFFFF"
-                        android:hint="Biển số xe (VD: 51G-409.12)"
-                        android:padding="10dp"
-                        android:textColor="#0F172A"
-                        android:textStyle="bold" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:orientation="horizontal">
+                        android:background="@drawable/bg_card_light"
+                        android:orientation="horizontal"
+                        android:padding="4dp">
 
                         <Button
-                            android:id="@+id/btnCheckIn"
+                            android:id="@+id/btnModeIn"
                             android:layout_width="0dp"
-                            android:layout_height="48dp"
-                            android:layout_marginEnd="6dp"
+                            android:layout_height="40dp"
                             android:layout_weight="1"
-                            android:backgroundTint="#1E8E3E"
-                            android:text="CHO XE VÀO"
-                            android:textColor="#FFFFFF"
+                            android:background="@drawable/bg_btn_primary"
+                            android:text="Xe vào"
+                            android:textAllCaps="false"
+                            android:textColor="@color/surface_white"
                             android:textStyle="bold" />
 
                         <Button
-                            android:id="@+id/btnCheckOut"
+                            android:id="@+id/btnModeOut"
                             android:layout_width="0dp"
-                            android:layout_height="48dp"
-                            android:layout_marginStart="6dp"
+                            android:layout_height="40dp"
                             android:layout_weight="1"
-                            android:backgroundTint="#C62828"
-                            android:text="XUẤT XE RA"
-                            android:textColor="#FFFFFF"
+                            android:background="@android:color/transparent"
+                            android:text="Xe ra"
+                            android:textAllCaps="false"
+                            android:textColor="@color/text_secondary"
                             android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="250dp"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_card_light"
+                        android:padding="6dp">
+
+                        <androidx.camera.view.PreviewView
+                            android:id="@+id/previewView"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent" />
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="top|end"
+                            android:layout_margin="8dp"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/btnToggleTorch"
+                                android:layout_width="wrap_content"
+                                android:layout_height="34dp"
+                                android:background="@drawable/bg_chip_idle"
+                                android:paddingHorizontal="10dp"
+                                android:text="Flash"
+                                android:textAllCaps="false"
+                                android:textColor="@color/text_primary"
+                                android:textSize="12sp" />
+
+                            <Button
+                                android:id="@+id/btnSwitchCamera"
+                                android:layout_width="wrap_content"
+                                android:layout_height="34dp"
+                                android:layout_marginStart="6dp"
+                                android:background="@drawable/bg_chip_idle"
+                                android:paddingHorizontal="10dp"
+                                android:text="Đổi cam"
+                                android:textAllCaps="false"
+                                android:textColor="@color/text_primary"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </FrameLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_card_light"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <Spinner
+                            android:id="@+id/spVehicleType"
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp" />
+
+                        <EditText
+                            android:id="@+id/edtPlateQr"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_chip_idle"
+                            android:hint="Hướng camera vào mã QR hoặc nhập biển số"
+                            android:inputType="textCapCharacters"
+                            android:paddingHorizontal="14dp"
+                            android:textColor="@color/text_primary"
+                            android:textColorHint="@color/text_secondary" />
+
+                        <Button
+                            android:id="@+id/btnConfirmQr"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/bg_btn_primary"
+                            android:text="Xác nhận"
+                            android:textAllCaps="false"
+                            android:textColor="@color/surface_white"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/btnCheckIn"
+                                android:layout_width="0dp"
+                                android:layout_height="40dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip_active"
+                                android:text="Cho vào nhanh"
+                                android:textAllCaps="false"
+                                android:textColor="@color/primary_blue" />
+
+                            <Button
+                                android:id="@+id/btnCheckOut"
+                                android:layout_width="0dp"
+                                android:layout_height="40dp"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip_idle"
+                                android:text="Xuất xe nhanh"
+                                android:textAllCaps="false"
+                                android:textColor="@color/text_primary" />
+                        </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- XE TRONG BÃI -->
+                <!-- TAB 4: XE TRONG BÃI -->
                 <LinearLayout
                     android:id="@+id/sectionVehicles"
                     android:layout_width="match_parent"
@@ -304,39 +395,33 @@
                     android:orientation="vertical"
                     android:visibility="gone">
 
-                    <TextView
-                        android:id="@+id/tvVehiclePreview"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:visibility="gone" />
-
                     <Button
                         android:id="@+id/btnOpenVehicleActivity"
                         android:layout_width="match_parent"
-                        android:layout_height="46dp"
-                        android:backgroundTint="#1F77B4"
-                        android:text="MỞ DANH SÁCH XE ĐẦY ĐỦ"
-                        android:textColor="#FFFFFF"
+                        android:layout_height="44dp"
+                        android:background="@drawable/bg_btn_primary"
+                        android:text="Mở danh sách xe đầy đủ"
+                        android:textAllCaps="false"
+                        android:textColor="@color/surface_white"
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- VÉ THÁNG -->
+                <!-- TAB 5: VÉ THÁNG -->
                 <LinearLayout
                     android:id="@+id/sectionTickets"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="#D90B2239"
                     android:orientation="vertical"
-                    android:padding="12dp"
                     android:visibility="gone">
 
                     <Button
                         android:id="@+id/btnOpenTickets"
                         android:layout_width="match_parent"
-                        android:layout_height="52dp"
-                        android:backgroundTint="#1F77B4"
-                        android:text="MỞ QUẢN LÝ &amp; DUYỆT VÉ THÁNG"
-                        android:textColor="#FFFFFF"
+                        android:layout_height="44dp"
+                        android:background="@drawable/bg_btn_primary"
+                        android:text="Quản lý vé tháng"
+                        android:textAllCaps="false"
+                        android:textColor="@color/surface_white"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
@@ -346,29 +431,25 @@
             android:id="@+id/bottomNav"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#E6091E34"
-            app:itemIconTint="#FFFFFF"
-            app:itemTextColor="#FFFFFF"
+            android:background="@color/surface_white"
+            app:itemIconTint="@color/primary_blue"
+            app:itemTextColor="@color/text_primary"
+            app:labelVisibilityMode="labeled"
             app:menu="@menu/bottom_nav_parking" />
     </LinearLayout>
 
-    <ScrollView
-        android:id="@+id/drawerMenuScroll"
-        android:layout_width="240dp"
+    <LinearLayout
+        android:layout_width="270dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
-        android:background="@drawable/bg_app_wallpaper"
-        android:fillViewport="true">
+        android:background="@color/text_primary"
+        android:orientation="vertical"
+        android:padding="16dp">
 
         <LinearLayout
             android:id="@+id/drawerMenuContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#8C07192C"
-            android:orientation="vertical"
-            android:paddingStart="16dp"
-            android:paddingTop="36dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="24dp" />
-    </ScrollView>
+            android:orientation="vertical" />
+    </LinearLayout>
 </androidx.drawerlayout.widget.DrawerLayout>

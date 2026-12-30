@@ -2,6 +2,8 @@ package vn.edu.vhu.ltdd.appadminproject;
 
 import android.content.Context;
 
+import java.util.concurrent.TimeUnit;
+
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import retrofit2.Retrofit;
@@ -9,8 +11,7 @@ import retrofit2.converter.gson.GsonConverterFactory;
 
 public final class RetrofitClient {
 
-    // TODO: thay bằng URL Render thật của nhóm (nhớ giữ dấu / ở cuối)
-    private static final String BASE_URL = "https://your-backend.onrender.com/";
+    public static final String BASE_URL = "https://bai-giu-xe.onrender.com/";
 
     private static ApiService apiService;
 
@@ -18,15 +19,20 @@ public final class RetrofitClient {
 
     public static synchronized ApiService getApiService(Context context) {
         if (apiService == null) {
-            TokenManager tokenManager = new TokenManager(context);
+            Context appCtx = context.getApplicationContext();
+            TokenManager tokenManager = new TokenManager(appCtx);
 
             OkHttpClient client = new OkHttpClient.Builder()
+                    .connectTimeout(30, TimeUnit.SECONDS)
+                    .readTimeout(30, TimeUnit.SECONDS)
+                    .writeTimeout(30, TimeUnit.SECONDS)
                     .addInterceptor(chain -> {
                         Request original = chain.request();
                         String token = tokenManager.getToken();
-                        Request.Builder builder = original.newBuilder();
-                        if (token != null && !token.isEmpty()) {
-                            builder.header("Authorization", "Bearer " + token);
+                        Request.Builder builder = original.newBuilder()
+                                .header("Accept", "application/json");
+                        if (token != null && !token.trim().isEmpty()) {
+                            builder.header("Authorization", "Bearer " + token.trim());
                         }
                         return chain.proceed(builder.build());
                     })

@@ -11,15 +11,18 @@ public class TokenManager {
 
     private static final String TAG = "AdminAuth_231A310260";
     private static final String PREF_NAME = "admin_secure_prefs";
+    private static final String FALLBACK_PREF_NAME = "admin_fallback_prefs";
     private static final String KEY_TOKEN = "jwt_token";
     private static final String KEY_ROLE = "user_role";
+    private static final String KEY_USERNAME = "user_name";
+    private static final String KEY_OFFLINE_DEMO = "offline_demo";
 
     private final SharedPreferences prefs;
 
     public TokenManager(Context context) {
+        Context appCtx = context.getApplicationContext();
         SharedPreferences temp = null;
         try {
-            Context appCtx = context.getApplicationContext();
             MasterKey masterKey = new MasterKey.Builder(appCtx)
                     .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
                     .build();
@@ -31,17 +34,30 @@ public class TokenManager {
                     EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             );
         } catch (Exception e) {
-            Log.e(TAG, "Không khởi tạo được EncryptedSharedPreferences", e);
+            Log.e(TAG, "Không khởi tạo được EncryptedSharedPreferences, dùng fallback", e);
+            temp = appCtx.getSharedPreferences(FALLBACK_PREF_NAME, Context.MODE_PRIVATE);
         }
         this.prefs = temp;
     }
 
     public void saveSession(String token, String role) {
+        saveSession(token, role, null, false);
+    }
+
+    public void saveSession(String token, String role, String username, boolean offlineDemo) {
         if (prefs == null) return;
-        prefs.edit()
-                .putString(KEY_TOKEN, token)
-                .putString(KEY_ROLE, role)
-                .apply();
+        SharedPreferences.Editor editor = prefs.edit();
+        if (token == null || token.trim().isEmpty()) {
+            editor.remove(KEY_TOKEN);
+        } else {
+            editor.putString(KEY_TOKEN, token.trim());
+        }
+        editor.putString(KEY_ROLE, role);
+        if (username != null && !username.trim().isEmpty()) {
+            editor.putString(KEY_USERNAME, username.trim());
+        }
+        editor.putBoolean(KEY_OFFLINE_DEMO, offlineDemo);
+        editor.commit();
     }
 
     public String getToken() {
@@ -52,12 +68,20 @@ public class TokenManager {
         return prefs == null ? null : prefs.getString(KEY_ROLE, null);
     }
 
+    public String getUsername() {
+        return prefs == null ? null : prefs.getString(KEY_USERNAME, null);
+    }
+
+    public boolean isOfflineDemo() {
+        return prefs != null && prefs.getBoolean(KEY_OFFLINE_DEMO, false);
+    }
+
     public boolean isReady() {
         return prefs != null;
     }
 
     public void clear() {
         if (prefs == null) return;
-        prefs.edit().clear().apply();
+        prefs.edit().clear().commit();
     }
 }

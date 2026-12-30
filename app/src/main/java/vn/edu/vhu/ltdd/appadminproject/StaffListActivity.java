@@ -2,155 +2,197 @@ package vn.edu.vhu.ltdd.appadminproject;
 
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+
+import okhttp3.ResponseBody;
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
 
 public class StaffListActivity extends AppCompatActivity {
 
-    private static class StaffMember {
-        final String username;
-        final String fullName;
-        final String roleLabel;
-        final String shift;
-        final boolean isMale;
-        final boolean isAdmin;
-
-        StaffMember(String username, String fullName, String roleLabel, String shift, boolean isMale, boolean isAdmin) {
-            this.username = username;
-            this.fullName = fullName;
-            this.roleLabel = roleLabel;
-            this.shift = shift;
-            this.isMale = isMale;
-            this.isAdmin = isAdmin;
-        }
+    private static class StaffRow {
+        String id;
+        String name;
+        String shift;
+        String role;
+        String state; // TRUC | SAP | NGHI
     }
+
+    private LinearLayout listContainer;
+    private TextView tvStats;
+    private final List<StaffRow> rows = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_staff_list);
+        buildUi();
+        loadUsers();
+    }
 
-        findViewById(R.id.btnBackStaff).setOnClickListener(v -> finish());
+    private void buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#F5F7FB"));
+        root.setPadding(dp(14), dp(14), dp(14), dp(14));
 
-        TokenManager tm = new TokenManager(this);
-        String currentRole = tm.getRole();
-        if (currentRole == null || currentRole.isEmpty()) currentRole = "STAFF";
-        String currentUser = getIntent().getStringExtra("USER_NAME");
-        if (currentUser == null || currentUser.isEmpty()) {
-            currentUser = "ADMIN".equalsIgnoreCase(currentRole) ? "admin" : "staff";
-        }
+        TextView title = new TextView(this);
+        title.setText("Nhân sự & ca trực");
+        title.setTextSize(20f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(Color.parseColor("#0F172A"));
+        root.addView(title);
 
-        boolean loggedAsAdmin = "ADMIN".equalsIgnoreCase(currentRole) || "admin".equalsIgnoreCase(currentUser);
+        tvStats = new TextView(this);
+        tvStats.setText("Đang trực 0 • Sắp vào ca 0");
+        tvStats.setTextColor(Color.parseColor("#1D4ED8"));
+        tvStats.setTypeface(Typeface.DEFAULT_BOLD);
+        tvStats.setPadding(0, dp(8), 0, dp(10));
+        root.addView(tvStats);
 
-        TextView tvSession = findViewById(R.id.tvCurrentSessionInfo);
-        tvSession.setText("Tài khoản đang đăng nhập: " + currentUser.toUpperCase(Locale.ROOT)
-                + " (" + (loggedAsAdmin ? "Quản trị" : "Nhân sự") + ")");
+        ScrollView scroll = new ScrollView(this);
+        listContainer = new LinearLayout(this);
+        listContainer.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(listContainer);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        List<StaffMember> members = new ArrayList<>();
-        members.add(new StaffMember("admin", "Hey boy", "Quản trị", "Ca điều hành tổng", true, true));
-        members.add(new StaffMember("staff", "Trần Minh Khoa", "Nhân sự", "Ca sáng (06:00 - 14:00)", true, false));
-        members.add(new StaffMember("nv02", "Lê Thảo Vy", "Nhân sự", "Ca chiều (14:00 - 22:00)", false, false));
+        setContentView(root);
+    }
 
-        LinearLayout container = findViewById(R.id.staffContainer);
-        container.removeAllViews();
-
-        for (StaffMember m : members) {
-            boolean isActive;
-            if (loggedAsAdmin) {
-                isActive = m.isAdmin;
-            } else {
-                isActive = !m.isAdmin && (m.username.equalsIgnoreCase(currentUser) || "staff".equalsIgnoreCase(m.username));
+    private void loadUsers() {
+        RetrofitClient.getApiService(this).getUsers(null).enqueue(new Callback<ResponseBody>() {
+            @Override
+            public void onResponse(Call<ResponseBody> call, Response<ResponseBody> response) {
+                if (!response.isSuccessful() || response.body() == null) {
+                    Toast.makeText(StaffListActivity.this,
+                            response.code() == 403 ? "Chỉ Quản trị mới xem được nhân sự" : "Lỗi tải nhân sự (" + response.code() + ")",
+                            Toast.LENGTH_SHORT).show();
+                    seedFallback();
+                    return;
+                }
+                try (ResponseBody rb = response.body()) {
+                    JSONArray arr = extractArray(rb.string(), "nguoi_dung");
+                    rows.clear();
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.getJSONObject(i);
+                        StaffRow r = new StaffRow();
+                        r.id = o.optString("id", String.valueOf(i));
+                        r.name = o.optString("ho_ten", o.optString("ten_dang_nhap", "Nhân viên"));
+                        r.role = o.optString("vai_tro", "nhan_vien");
+                        r.shift = "admin".equalsIgnoreCase(r.role) ? "Ca sáng 06-14" : "Ca chiều 14-22";
+                        r.state = i == 0 ? "TRUC" : (i == 1 ? "SAP" : "NGHI");
+                        rows.add(r);
+                    }
+                    if (rows.isEmpty()) seedFallback();
+                    else render();
+                } catch (Exception e) {
+                    seedFallback();
+                }
             }
-            container.addView(buildStaffCard(m, isActive));
+
+            @Override
+            public void onFailure(Call<ResponseBody> call, Throwable t) {
+                seedFallback();
+            }
+        });
+    }
+
+    private void seedFallback() {
+        rows.clear();
+        String[][] demo = {
+                {"1", "Trần Văn An", "Ca sáng 06-14", "TRUC"},
+                {"2", "Lê Thị Bình", "Ca chiều 14-22", "SAP"},
+                {"3", "Phạm Hoàng Long", "Ca đêm 22-06", "NGHI"}
+        };
+        for (String[] d : demo) {
+            StaffRow r = new StaffRow();
+            r.id = d[0]; r.name = d[1]; r.shift = d[2]; r.state = d[3];
+            rows.add(r);
+        }
+        render();
+    }
+
+    private void render() {
+        int onDuty = 0, upcoming = 0;
+        for (StaffRow r : rows) {
+            if ("TRUC".equals(r.state)) onDuty++;
+            else if ("SAP".equals(r.state)) upcoming++;
+        }
+        tvStats.setText("Đang trực " + onDuty + " • Sắp vào ca " + upcoming);
+
+        listContainer.removeAllViews();
+        for (StaffRow r : rows) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setBackgroundResource(R.drawable.bg_card_light);
+            card.setPadding(dp(14), dp(12), dp(14), dp(12));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(10);
+            card.setLayoutParams(lp);
+
+            TextView avatar = new TextView(this);
+            avatar.setText(r.name.isEmpty() ? "N" : r.name.substring(0, 1).toUpperCase());
+            avatar.setGravity(Gravity.CENTER);
+            avatar.setTypeface(Typeface.DEFAULT_BOLD);
+            avatar.setTextColor(Color.parseColor("#1D4ED8"));
+            avatar.setBackgroundResource(R.drawable.bg_chip_active);
+            card.addView(avatar, new LinearLayout.LayoutParams(dp(38), dp(38)));
+
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.setPadding(dp(12), 0, 0, 0);
+            TextView tvName = new TextView(this);
+            tvName.setText(r.name);
+            tvName.setTypeface(Typeface.DEFAULT_BOLD);
+            tvName.setTextColor(Color.parseColor("#0F172A"));
+            TextView tvShift = new TextView(this);
+            tvShift.setText(r.shift);
+            tvShift.setTextSize(12f);
+            tvShift.setTextColor(Color.parseColor("#64748B"));
+            info.addView(tvName);
+            info.addView(tvShift);
+            card.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView badge = new TextView(this);
+            badge.setText("TRUC".equals(r.state) ? "Trực" : ("SAP".equals(r.state) ? "Sắp" : "Nghỉ"));
+            badge.setTypeface(Typeface.DEFAULT_BOLD);
+            badge.setTextSize(12f);
+            badge.setBackgroundResource("TRUC".equals(r.state) ? R.drawable.bg_slot_free : R.drawable.bg_chip_idle);
+            badge.setPadding(dp(10), dp(4), dp(10), dp(4));
+            card.addView(badge);
+
+            listContainer.addView(card);
         }
     }
 
-    private LinearLayout buildStaffCard(StaffMember m, boolean isActive) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(24, 22, 24, 22);
-
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(22f);
-        if (isActive) {
-            bg.setColor(Color.parseColor("#E6063724"));
-            bg.setStroke(3, Color.parseColor("#00E676"));
-        } else {
-            bg.setColor(Color.parseColor("#D90B2239"));
-            bg.setStroke(2, Color.parseColor("#334155"));
-        }
-        card.setBackground(bg);
-
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardLp.bottomMargin = 16;
-        card.setLayoutParams(cardLp);
-
-        // Biểu tượng Nam / Nữ
-        TextView avatar = new TextView(this);
-        avatar.setText(m.isMale ? "♂" : "♀");
-        avatar.setTextColor(Color.WHITE);
-        avatar.setTextSize(22f);
-        avatar.setTypeface(null, Typeface.BOLD);
-        avatar.setGravity(Gravity.CENTER);
-
-        GradientDrawable avBg = new GradientDrawable();
-        avBg.setShape(GradientDrawable.OVAL);
-        avBg.setColor(Color.parseColor(m.isMale ? "#1D4ED8" : "#BE185D"));
-        avBg.setStroke(2, Color.parseColor("#93C5FD"));
-        avatar.setBackground(avBg);
-
-        LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(96, 96);
-        avLp.setMargins(0, 0, 22, 0);
-        avatar.setLayoutParams(avLp);
-
-        // Thông tin tên & ca trực
-        LinearLayout info = new LinearLayout(this);
-        info.setOrientation(LinearLayout.VERTICAL);
-        info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView tvName = new TextView(this);
-        tvName.setText(m.roleLabel + " • " + m.fullName + " (" + m.username + ")");
-        tvName.setTextColor(isActive ? Color.parseColor("#4ADE80") : Color.WHITE);
-        tvName.setTextSize(15f);
-        tvName.setTypeface(null, Typeface.BOLD);
-
-        TextView tvGender = new TextView(this);
-        tvGender.setText("Giới tính: " + (m.isMale ? "Nam" : "Nữ") + "  |  " + m.shift);
-        tvGender.setTextColor(Color.parseColor("#CBD5E1"));
-        tvGender.setTextSize(12.5f);
-
-        info.addView(tvName);
-        info.addView(tvGender);
-
-        // Trạng thái đang trực
-        TextView status = new TextView(this);
-        status.setText(isActive ? "● ONLINE" : "OFFLINE");
-        status.setTextColor(isActive ? Color.parseColor("#00E676") : Color.parseColor("#94A3B8"));
-        status.setTextSize(11f);
-        status.setTypeface(null, Typeface.BOLD);
-        status.setPadding(16, 8, 16, 8);
-
-        GradientDrawable stBg = new GradientDrawable();
-        stBg.setCornerRadius(14f);
-        stBg.setColor(Color.parseColor(isActive ? "#052E16" : "#1E293B"));
-        stBg.setStroke(2, Color.parseColor(isActive ? "#00E676" : "#475569"));
-        status.setBackground(stBg);
-
-        card.addView(avatar);
-        card.addView(info);
-        card.addView(status);
-        return card;
+    private JSONArray extractArray(String raw, String key) {
+        try {
+            String t = raw.trim();
+            if (t.startsWith("[")) return new JSONArray(t);
+            JSONObject obj = new JSONObject(t);
+            if (obj.optJSONArray(key) != null) return obj.getJSONArray(key);
+            JSONObject data = obj.optJSONObject("data");
+            if (data != null && data.optJSONArray(key) != null) return data.getJSONArray(key);
+            if (obj.optJSONArray("data") != null) return obj.getJSONArray("data");
+        } catch (Exception ignored) { }
+        return new JSONArray();
     }
+
+    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 }

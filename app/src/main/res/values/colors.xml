@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <color name="bg_light">#F5F7FB</color>
+    <color name="surface_white">#FFFFFF</color>
+    <color name="primary_blue">#1D4ED8</color>
+    <color name="primary_blue_soft">#EFF6FF</color>
+    <color name="border_gray">#E2E8F0</color>
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#64748B</color>
+
+    <color name="slot_free_bg">#DCFCE7</color>
+    <color name="slot_free_text">#166534</color>
+    <color name="slot_busy_bg">#FEE2E2</color>
+    <color name="slot_busy_text">#991B1B</color>
+    <color name="slot_reserved_bg">#FEF3C7</color>
+    <color name="slot_reserved_text">#92400E</color>
 </resources>

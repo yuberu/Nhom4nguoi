@@ -1,162 +1,293 @@
+// AuditLogActivity.java
 package vn.edu.vhu.ltdd.appadminproject;
 
-import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.ViewGroup;
-import android.widget.ImageView;
+import android.widget.Button;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 
-import java.lang.reflect.Method;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Collection;
+import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+import okhttp3.ResponseBody;
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
 
 public class AuditLogActivity extends AppCompatActivity {
+
+    private ParkingStore store;
+    private LinearLayout listContainer;
+    private TextView tvStatus;
+    private Button btnRefresh;
+    private String activeFilter = "ALL"; // ALL | AUTH | SESSION | SYSTEM
+
+    private final List<String> allMergedLogs = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_audit_log);
+        store = new ParkingStore(this);
+        TokenManager tm = new TokenManager(this);
+        String actor = tm.getUsername();
+        if (actor == null || actor.trim().isEmpty()) {
+            actor = "ADMIN".equalsIgnoreCase(tm.getRole()) ? "admin" : "nv01";
+        }
+        store.addLogWithActor(actor, "MỞ MÀN", "Xem Nhật ký thao tác");
 
-        findViewById(R.id.btnBackAudit).setOnClickListener(v -> finish());
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Color.parseColor("#F5F7FB"));
 
-        ParkingStore store = new ParkingStore(this);
-        List<String> logs = loadAuditLogs(store);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(24, 24, 24, 32);
 
-        LinearLayout container = findViewById(R.id.auditContainer);
-        container.removeAllViews();
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
 
-        if (logs.isEmpty()) {
+        TextView title = new TextView(this);
+        title.setText("Nhật ký thao tác");
+        title.setTextSize(20f);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setTextColor(Color.parseColor("#0F172A"));
+        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        btnRefresh = new Button(this);
+        btnRefresh.setAllCaps(false);
+        btnRefresh.setText("Làm mới");
+        btnRefresh.setOnClickListener(v -> loadLogs());
+        header.addView(btnRefresh);
+
+        root.addView(header);
+
+        HorizontalScrollView filterScroll = new HorizontalScrollView(this);
+        filterScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout filterRow = new LinearLayout(this);
+        filterRow.setOrientation(LinearLayout.HORIZONTAL);
+        filterRow.setPadding(0, 12, 0, 6);
+
+        filterRow.addView(makeFilterBtn("Tất cả", "ALL"));
+        filterRow.addView(makeFilterBtn("Đăng nhập/ra", "AUTH"));
+        filterRow.addView(makeFilterBtn("Xe vào/ra", "SESSION"));
+        filterRow.addView(makeFilterBtn("Hệ thống", "SYSTEM"));
+
+        filterScroll.addView(filterRow);
+        root.addView(filterScroll);
+
+        tvStatus = new TextView(this);
+        tvStatus.setTextSize(12f);
+        tvStatus.setTextColor(Color.parseColor("#64748B"));
+        tvStatus.setPadding(0, 8, 0, 12);
+        root.addView(tvStatus);
+
+        listContainer = new LinearLayout(this);
+        listContainer.setOrientation(LinearLayout.VERTICAL);
+        root.addView(listContainer);
+
+        scroll.addView(root);
+        setContentView(scroll);
+
+        loadLogs();
+    }
+
+    private Button makeFilterBtn(String label, String key) {
+        Button b = new Button(this);
+        b.setAllCaps(false);
+        b.setText(label);
+        b.setTextSize(12f);
+        boolean selected = key.equals(activeFilter);
+        b.setBackgroundResource(selected ? R.drawable.bg_chip_active : R.drawable.bg_chip_idle);
+        b.setTextColor(Color.parseColor(selected ? "#1D4ED8" : "#0F172A"));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = 10;
+        b.setLayoutParams(lp);
+        b.setOnClickListener(v -> {
+            activeFilter = key;
+            rebuildFilterBar((LinearLayout) b.getParent());
+            renderFilteredLogs();
+        });
+        b.setTag(key);
+        return b;
+    }
+
+    private void rebuildFilterBar(LinearLayout row) {
+        for (int i = 0; i < row.getChildCount(); i++) {
+            if (row.getChildAt(i) instanceof Button) {
+                Button b = (Button) row.getChildAt(i);
+                String key = String.valueOf(b.getTag());
+                boolean selected = key.equals(activeFilter);
+                b.setBackgroundResource(selected ? R.drawable.bg_chip_active : R.drawable.bg_chip_idle);
+                b.setTextColor(Color.parseColor(selected ? "#1D4ED8" : "#0F172A"));
+            }
+        }
+    }
+
+    private void loadLogs() {
+        List<String> localLogs = new ArrayList<>();
+        try {
+            List<String> raw = store.getLogs();
+            if (raw != null) localLogs.addAll(raw);
+        } catch (Exception ignored) { }
+
+        allMergedLogs.clear();
+        allMergedLogs.addAll(localLogs);
+        renderFilteredLogs();
+        tvStatus.setText("Đang đồng bộ thao tác cục bộ + lượt xe API...");
+        btnRefresh.setEnabled(false);
+
+        RetrofitClient.getApiService(this)
+                .getSessions(null, null, 50, 0)
+                .enqueue(new Callback<ResponseBody>() {
+                    @Override
+                    public void onResponse(@NonNull Call<ResponseBody> call, @NonNull Response<ResponseBody> response) {
+                        if (isFinishing() || isDestroyed()) return;
+                        btnRefresh.setEnabled(true);
+
+                        if (!response.isSuccessful() || response.body() == null) {
+                            tvStatus.setText("Log cục bộ (" + localLogs.size() + " mục) • API trả HTTP " + response.code());
+                            return;
+                        }
+
+                        List<String> apiLogs = new ArrayList<>();
+                        try (ResponseBody rb = response.body()) {
+                            JSONArray arr = extractSessionsArray(rb.string());
+                            String fallbackNow = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(new Date());
+                            for (int i = 0; i < arr.length(); i++) {
+                                JSONObject o = arr.optJSONObject(i);
+                                if (o == null) continue;
+                                String plate = o.optString("bien_so", o.optString("plate", "N/A"))
+                                        .trim().toUpperCase(Locale.ROOT);
+                                String status = o.optString("trang_thai", "dang_gui").trim().toLowerCase(Locale.ROOT);
+                                boolean isOut = "da_tra".equals(status) || "da_xuat".equals(status) || "out".equals(status);
+                                String action = isOut ? "XE RA" : "XE VÀO";
+                                String lot = o.optString("ten_bai_xe", "");
+                                if (lot.isEmpty()) {
+                                    int lotId = o.optInt("bai_xe_id", -1);
+                                    lot = lotId > 0 ? "Bãi #" + lotId : "Bãi xe";
+                                }
+                                String slot = o.optString("ma_cho", "");
+                                String time = isOut
+                                        ? firstNonEmpty(o.optString("thoi_gian_ra", ""), o.optString("thoi_gian_vao", ""))
+                                        : firstNonEmpty(o.optString("thoi_gian_vao", ""), o.optString("created_at", ""));
+                                if (time.isEmpty()) time = fallbackNow;
+
+                                String line = "[" + time + "] [" + action + "] " + plate + " • " + lot
+                                        + (slot.isEmpty() ? "" : " • Ô " + slot);
+                                apiLogs.add(line);
+                            }
+                        } catch (Exception ignored) { }
+
+                        Set<String> dedup = new LinkedHashSet<>();
+                        dedup.addAll(localLogs);
+                        dedup.addAll(apiLogs);
+
+                        allMergedLogs.clear();
+                        allMergedLogs.addAll(dedup);
+                        tvStatus.setText("Đồng bộ API + cục bộ (" + allMergedLogs.size() + " mục)");
+                        renderFilteredLogs();
+                    }
+
+                    @Override
+                    public void onFailure(@NonNull Call<ResponseBody> call, @NonNull Throwable t) {
+                        if (isFinishing() || isDestroyed()) return;
+                        btnRefresh.setEnabled(true);
+                        tvStatus.setText("Mất kết nối API — hiển thị log cục bộ (" + localLogs.size() + " mục)");
+                        renderFilteredLogs();
+                    }
+                });
+    }
+
+    private void renderFilteredLogs() {
+        listContainer.removeAllViews();
+        List<String> shown = new ArrayList<>();
+        for (String line : allMergedLogs) {
+            if (matchesFilter(line, activeFilter)) {
+                shown.add(line);
+            }
+        }
+
+        if (shown.isEmpty()) {
             TextView empty = new TextView(this);
-            empty.setText("Chưa có thao tác nào được ghi nhận.");
-            empty.setTextColor(Color.parseColor("#CBD5E1"));
-            empty.setPadding(20, 20, 20, 20);
-            container.addView(empty);
+            empty.setText("Không có nhật ký phù hợp bộ lọc");
+            empty.setTextColor(Color.parseColor("#64748B"));
+            empty.setPadding(12, 16, 12, 16);
+            listContainer.addView(empty);
             return;
         }
 
-        for (String entry : logs) {
-            container.addView(buildLogRow(entry));
+        for (String line : shown) {
+            TextView tv = new TextView(this);
+            tv.setText(line);
+            tv.setTextColor(Color.parseColor("#0F172A"));
+            tv.setBackgroundResource(R.drawable.bg_card_light);
+            tv.setPadding(20, 16, 20, 16);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = 12;
+            listContainer.addView(tv, lp);
         }
     }
 
-    private List<String> loadAuditLogs(ParkingStore store) {
-        List<String> result = new ArrayList<>();
-
-        // 1. Thử lấy danh sách log thật từ ParkingStore nếu có hàm tương thích
-        String[] candidateMethods = {"getAuditLogs", "getLogs", "getAuditLogList", "getActivityLogs"};
-        for (String methodName : candidateMethods) {
-            try {
-                Method m = store.getClass().getMethod(methodName);
-                Object val = m.invoke(store);
-                if (val instanceof Collection<?>) {
-                    for (Object item : (Collection<?>) val) {
-                        if (item != null && !item.toString().trim().isEmpty()) {
-                            result.add(item.toString().trim());
-                        }
-                    }
-                    if (!result.isEmpty()) return result;
-                }
-            } catch (Exception ignored) {
-            }
+    private boolean matchesFilter(String line, String filter) {
+        if ("ALL".equals(filter)) return true;
+        String u = line.toUpperCase(Locale.ROOT);
+        if ("AUTH".equals(filter)) {
+            return u.contains("[ĐĂNG NHẬP]") || u.contains("[ĐĂNG XUẤT]") || u.contains("[LỖI ĐĂNG NHẬP]");
         }
-
-        // 2. Thử đọc từ SharedPreferences
-        String[] prefNames = {"parking_store_prefs", "parking_prefs", "app_prefs"};
-        String[] keys = {"audit_logs", "logs", "audit_log"};
-        for (String prefName : prefNames) {
-            SharedPreferences prefs = getSharedPreferences(prefName, MODE_PRIVATE);
-            for (String key : keys) {
-                String raw = prefs.getString(key, "");
-                if (raw != null && !raw.trim().isEmpty()) {
-                    for (String line : raw.split("\\n")) {
-                        if (!line.trim().isEmpty()) result.add(line.trim());
-                    }
-                    if (!result.isEmpty()) return result;
-                }
-            }
+        if ("SESSION".equals(filter)) {
+            return u.contains("[XE VÀO]") || u.contains("[XE RA]");
         }
-
-        // 3. Fallback hiển thị mẫu nếu chưa có log lưu sẵn
-        result.add("08:15 - admin đăng nhập hệ thống");
-        result.add("08:30 - Cho xe 51G-409.12 vào ô A-01");
-        result.add("09:05 - Duyệt vé tháng 59A-123.45");
-        result.add("10:20 - Xuất xe 52H-231.21, thu tiền mặt");
-        return result;
+        if ("SYSTEM".equals(filter)) {
+            return u.contains("[ĐỔI GIÁ]") || u.contains("[VÉ THÁNG]") || u.contains("[MỞ MÀN]") || u.contains("[HỆ THỐNG]") || u.contains("[API]");
+        }
+        return true;
     }
 
-    private LinearLayout buildLogRow(String entry) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(20, 18, 20, 18);
+    private String firstNonEmpty(String a, String b) {
+        if (a != null && !a.trim().isEmpty()) return a.trim();
+        if (b != null && !b.trim().isEmpty()) return b.trim();
+        return "";
+    }
 
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor("#E00B2239"));
-        bg.setCornerRadius(18f);
-        bg.setStroke(2, Color.parseColor("#1F77B4"));
-        card.setBackground(bg);
-
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardLp.bottomMargin = 12;
-        card.setLayoutParams(cardLp);
-
-        ImageView clockIcon = new ImageView(this);
-        clockIcon.setImageResource(android.R.drawable.ic_menu_recent_history);
-        clockIcon.setColorFilter(Color.parseColor("#7CE8FF"));
-        clockIcon.setPadding(12, 12, 12, 12);
-
-        GradientDrawable iconBg = new GradientDrawable();
-        iconBg.setShape(GradientDrawable.OVAL);
-        iconBg.setColor(Color.parseColor("#1E3A5F"));
-        clockIcon.setBackground(iconBg);
-
-        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(72, 72);
-        iconLp.setMargins(0, 0, 18, 0);
-        clockIcon.setLayoutParams(iconLp);
-
-        LinearLayout textCol = new LinearLayout(this);
-        textCol.setOrientation(LinearLayout.VERTICAL);
-        textCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        String timePart = "";
-        String actionPart = entry;
-        int sep = entry.indexOf(" - ");
-        if (sep > 0) {
-            timePart = entry.substring(0, sep).trim();
-            actionPart = entry.substring(sep + 3).trim();
-        } else if (entry.startsWith("[") && entry.contains("]")) {
-            int end = entry.indexOf("]");
-            timePart = entry.substring(1, end).trim();
-            actionPart = entry.substring(end + 1).trim();
-        }
-
-        if (!timePart.isEmpty()) {
-            TextView tvTime = new TextView(this);
-            tvTime.setText("🕒 " + timePart);
-            tvTime.setTextColor(Color.parseColor("#7CE8FF"));
-            tvTime.setTextSize(11.5f);
-            tvTime.setTypeface(null, Typeface.BOLD);
-            textCol.addView(tvTime);
-        }
-
-        TextView tvAction = new TextView(this);
-        tvAction.setText(actionPart);
-        tvAction.setTextColor(Color.WHITE);
-        tvAction.setTextSize(13.5f);
-        tvAction.setTypeface(null, Typeface.BOLD);
-        textCol.addView(tvAction);
-
-        card.addView(clockIcon);
-        card.addView(textCol);
-        return card;
+    private JSONArray extractSessionsArray(String rawJson) {
+        try {
+            String trimmed = rawJson == null ? "" : rawJson.trim();
+            if (trimmed.startsWith("[")) return new JSONArray(trimmed);
+            JSONObject obj = new JSONObject(trimmed);
+            if (obj.has("luot_gui") && obj.optJSONArray("luot_gui") != null) {
+                return obj.getJSONArray("luot_gui");
+            }
+            Object data = obj.opt("data");
+            if (data instanceof JSONArray) return (JSONArray) data;
+            if (data instanceof JSONObject) {
+                JSONObject dataObj = (JSONObject) data;
+                if (dataObj.has("luot_gui") && dataObj.optJSONArray("luot_gui") != null) {
+                    return dataObj.getJSONArray("luot_gui");
+                }
+                if (dataObj.has("items") && dataObj.optJSONArray("items") != null) {
+                    return dataObj.getJSONArray("items");
+                }
+            }
+        } catch (Exception ignored) { }
+        return new JSONArray();
     }
 }

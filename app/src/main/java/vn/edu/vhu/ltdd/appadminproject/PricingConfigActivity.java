@@ -1,87 +1,91 @@
 package vn.edu.vhu.ltdd.appadminproject;
 
+import android.graphics.Color;
 import android.os.Bundle;
-import android.text.Editable;
-import android.text.TextWatcher;
+import android.text.InputType;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.ImageButton;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+
+import java.util.HashMap;
+import java.util.Map;
+
+import okhttp3.ResponseBody;
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
 
 public class PricingConfigActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (!AuthGuard.requireAdmin(this, new TokenManager(this))) return;
-        setContentView(R.layout.activity_pricing_config);
+        final ParkingStore store = new ParkingStore(this);
+        String rawActor = getIntent().getStringExtra("USER_NAME");
+        final String actor = (rawActor == null || rawActor.isEmpty()) ? "admin" : rawActor;
 
-        ParkingStore store = new ParkingStore(this);
-        String actor = getIntent().getStringExtra("USER_NAME");
-        if (actor == null || actor.isEmpty()) actor = "admin";
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#F5F7FB"));
+        root.setPadding(24, 24, 24, 24);
 
-        ImageButton btnBack = findViewById(R.id.btnBackPricing);
-        EditText edtTotalSlots = findViewById(R.id.edtTotalSlots);
-        EditText edtCarSlots = findViewById(R.id.edtCarSlots);
-        EditText edtCarFee = findViewById(R.id.edtCarFee);
-        EditText edtMotoFee = findViewById(R.id.edtMotoFee);
-        TextView tvCarPreview = findViewById(R.id.tvCarFeePreview);
-        TextView tvMotoPreview = findViewById(R.id.tvMotoFeePreview);
-        EditText edtBaseUrl = findViewById(R.id.edtBaseUrl);
-        Button btnSave = findViewById(R.id.btnSavePricing);
+        TextView title = new TextView(this);
+        title.setText("Cài đặt bảng giá");
+        title.setTextSize(20f);
+        title.setTextColor(Color.parseColor("#0F172A"));
+        root.addView(title);
 
-        btnBack.setOnClickListener(v -> finish());
+        final EditText edtCar = new EditText(this);
+        edtCar.setHint("Giá ô tô / giờ (đ)");
+        edtCar.setInputType(InputType.TYPE_CLASS_NUMBER);
+        edtCar.setText(String.valueOf(store.getCarFeePerHour()));
+        edtCar.setBackgroundResource(R.drawable.bg_card_light);
+        edtCar.setPadding(24, 20, 24, 20);
+        root.addView(edtCar);
 
-        edtTotalSlots.setText(String.valueOf(store.getTotalSlots()));
-        edtCarSlots.setText(String.valueOf(store.getCarSlots()));
-        edtCarFee.setText(String.valueOf(store.getCarFeePerHour()));
-        edtMotoFee.setText(String.valueOf(store.getMotoFeePerHour()));
-        edtBaseUrl.setText(store.getBaseUrl());
-        updateFeePreviews(edtCarFee, edtMotoFee, tvCarPreview, tvMotoPreview);
+        final EditText edtMoto = new EditText(this);
+        edtMoto.setHint("Giá xe máy / giờ (đ)");
+        edtMoto.setInputType(InputType.TYPE_CLASS_NUMBER);
+        edtMoto.setText(String.valueOf(store.getMotoFeePerHour()));
+        edtMoto.setBackgroundResource(R.drawable.bg_card_light);
+        edtMoto.setPadding(24, 20, 24, 20);
+        root.addView(edtMoto);
 
-        TextWatcher watcher = new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                updateFeePreviews(edtCarFee, edtMotoFee, tvCarPreview, tvMotoPreview);
-            }
-            @Override public void afterTextChanged(Editable s) {}
-        };
-        edtCarFee.addTextChangedListener(watcher);
-        edtMotoFee.addTextChangedListener(watcher);
-
-        final String finalActor = actor;
+        Button btnSave = new Button(this);
+        btnSave.setText("Lưu bảng giá");
+        btnSave.setAllCaps(false);
+        btnSave.setBackgroundResource(R.drawable.bg_btn_primary);
+        btnSave.setTextColor(Color.WHITE);
         btnSave.setOnClickListener(v -> {
-            try {
-                int total = Integer.parseInt(edtTotalSlots.getText().toString().trim());
-                int car = Integer.parseInt(edtCarSlots.getText().toString().trim());
-                long carFee = Long.parseLong(edtCarFee.getText().toString().trim());
-                long motoFee = Long.parseLong(edtMotoFee.getText().toString().trim());
-                String url = edtBaseUrl.getText().toString().trim();
+            String carStr = edtCar.getText().toString().trim();
+            String motoStr = edtMoto.getText().toString().trim();
+            final long carFee = carStr.isEmpty() ? 20000L : Long.parseLong(carStr);
+            final long motoFee = motoStr.isEmpty() ? 5000L : Long.parseLong(motoStr);
 
-                if (car > total) {
-                    Toast.makeText(this, "Số chỗ ô tô không được lớn hơn tổng số chỗ", Toast.LENGTH_SHORT).show();
-                    return;
+            store.saveConfig(store.getTotalSlots(), store.getCarSlots(), carFee, motoFee, RetrofitClient.BASE_URL, actor);
+
+            Map<String, Object> body = new HashMap<>();
+            body.put("gia_o_to_gio", carFee);
+            body.put("gia_xe_may_gio", motoFee);
+            RetrofitClient.getApiService(this).updatePricing(1, body).enqueue(new Callback<ResponseBody>() {
+                @Override
+                public void onResponse(Call<ResponseBody> call, Response<ResponseBody> response) {
+                    Toast.makeText(PricingConfigActivity.this,
+                            response.isSuccessful() ? "Đã đồng bộ bảng giá" : "Đã lưu cục bộ (" + response.code() + ")",
+                            Toast.LENGTH_SHORT).show();
                 }
-                store.saveConfig(total, car, carFee, motoFee, url, finalActor);
-                Toast.makeText(this, "Đã lưu cấu hình & bảng giá VNĐ", Toast.LENGTH_SHORT).show();
-                finish();
-            } catch (Exception e) {
-                Toast.makeText(this, "Vui lòng nhập số hợp lệ", Toast.LENGTH_SHORT).show();
-            }
+
+                @Override
+                public void onFailure(Call<ResponseBody> call, Throwable t) {
+                    Toast.makeText(PricingConfigActivity.this, "Đã lưu cục bộ", Toast.LENGTH_SHORT).show();
+                }
+            });
         });
-    }
-
-    private void updateFeePreviews(EditText carEdt, EditText motoEdt, TextView carTv, TextView motoTv) {
-        long car = parseLongSafe(carEdt.getText().toString().trim());
-        long moto = parseLongSafe(motoEdt.getText().toString().trim());
-        carTv.setText("Hiển thị: " + ParkingStore.formatMoney(car) + " / giờ");
-        motoTv.setText("Hiển thị: " + ParkingStore.formatMoney(moto) + " / giờ");
-    }
-
-    private long parseLongSafe(String s) {
-        try { return Long.parseLong(s); } catch (Exception e) { return 0L; }
+        root.addView(btnSave);
+        setContentView(root);
     }
 }
