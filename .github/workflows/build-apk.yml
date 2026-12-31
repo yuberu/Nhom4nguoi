@@ -1,0 +1,48 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/build-apk.yml']
+
+jobs:
+  admin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: admin-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Ky APK de cai duoc tren may that
+        run: |
+          sed -i 's/isMinifyEnabled = false/&\n            signingConfig = signingConfigs.getByName("debug")/' app/build.gradle.kts
+      - run: bash gradlew assembleRelease
+      - run: cp app/build/outputs/apk/release/app-release.apk admin.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: admin-apk
+          path: admin.apk
+
+  client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: client-flutter
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - run: cp build/app/outputs/flutter-apk/app-release.apk client.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: client-apk
+          path: client.apk
