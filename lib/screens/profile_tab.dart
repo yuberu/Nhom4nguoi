@@ -1,10 +1,11 @@
-
 import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
 import '../models/app_user.dart';
 import '../services/parking_service.dart';
+
 import 'booking_history_screen.dart';
+import 'thong_ke_screen.dart';
 
 class ProfileTab extends StatefulWidget {
   const ProfileTab({super.key});
@@ -225,9 +226,23 @@ class _ProfileTabState extends State<ProfileTab> {
 
               _buildBookingCard(cs),
 
-              const SizedBox(height: 24),
+const SizedBox(height: 24),
 
-              _buildLogoutButton(cs),
+_buildSectionTitle(
+  'Thống kê hoạt động',
+  'Theo dõi tình hình gửi xe của bạn',
+  cs,
+),
+
+const SizedBox(height: 12),
+
+_buildStatisticsCard(cs),
+
+const SizedBox(height: 24),
+
+_buildLogoutButton(cs),
+
+const SizedBox(height: 20),
 
               const SizedBox(height: 20),
 
@@ -587,6 +602,85 @@ class _ProfileTabState extends State<ProfileTab> {
       ),
     );
   }
+  // =========================================
+// THỐNG KÊ HOẠT ĐỘNG
+// =========================================
+
+Widget _buildStatisticsCard(ColorScheme cs) {
+  return Material(
+    color: cs.surface,
+    borderRadius: BorderRadius.circular(20),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => const ThongKeScreen(),
+          ),
+        );
+      },
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: cs.outlineVariant.withValues(alpha: 0.45),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: cs.primaryContainer.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: Icon(
+                Icons.bar_chart_rounded,
+                color: cs.primary,
+                size: 25,
+              ),
+            ),
+
+            const SizedBox(width: 14),
+
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Thống kê của tôi',
+                    style: TextStyle(
+                      color: cs.onSurface,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    'Lượt gửi xe, chi phí và vé tháng',
+                    style: TextStyle(
+                      color: cs.onSurfaceVariant,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            Icon(
+              Icons.arrow_forward_ios_rounded,
+              size: 16,
+              color: cs.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
 
   // =========================================
   // ĐĂNG XUẤT
