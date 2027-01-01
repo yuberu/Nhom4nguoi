@@ -40,7 +40,6 @@ class _LotsTabState extends State<LotsTab> {
   @override
   void initState() {
     super.initState();
-
     _load();
     _getCurrentLocation();
   }
@@ -51,7 +50,6 @@ class _LotsTabState extends State<LotsTab> {
     super.dispose();
   }
 
-  // Lấy danh sách bãi xe từ backend.
   Future<void> _load({bool silent = false}) async {
     if (_requestInProgress) return;
 
@@ -106,7 +104,6 @@ class _LotsTabState extends State<LotsTab> {
     }
   }
 
-  // Lấy vị trí hiện tại của người dùng.
   Future<void> _getCurrentLocation() async {
     if (_locationLoading) return;
 
@@ -192,7 +189,18 @@ class _LotsTabState extends State<LotsTab> {
     }
   }
 
-  // Tính khoảng cách giữa người dùng và bãi xe.
+  // Kiểm tra tọa độ bãi xe hợp lệ.
+  bool _hasValidCoordinates(ParkingLot lot) {
+    return lot.latitude.isFinite &&
+        lot.longitude.isFinite &&
+        lot.latitude >= -90 &&
+        lot.latitude <= 90 &&
+        lot.longitude >= -180 &&
+        lot.longitude <= 180 &&
+        !(lot.latitude == 0 && lot.longitude == 0);
+  }
+
+  // Tính khoảng cách đường chim bay (km).
   double? _distanceTo(ParkingLot lot) {
     final currentLat = _currentLatitude;
     final currentLon = _currentLongitude;
@@ -201,8 +209,7 @@ class _LotsTabState extends State<LotsTab> {
       return null;
     }
 
-    // Bãi xe chưa được cập nhật tọa độ.
-    if (lot.latitude == 0 && lot.longitude == 0) {
+    if (!_hasValidCoordinates(lot)) {
       return null;
     }
 
@@ -212,24 +219,13 @@ class _LotsTabState extends State<LotsTab> {
       return degree * math.pi / 180;
     }
 
-    final dLat = radians(
-      lot.latitude - currentLat,
-    );
+    final dLat = radians(lot.latitude - currentLat);
+    final dLon = radians(lot.longitude - currentLon);
 
-    final dLon = radians(
-      lot.longitude - currentLon,
-    );
-
-    final a = math.pow(
-          math.sin(dLat / 2),
-          2,
-        ) +
+    final a = math.pow(math.sin(dLat / 2), 2) +
         math.cos(radians(currentLat)) *
             math.cos(radians(lot.latitude)) *
-            math.pow(
-              math.sin(dLon / 2),
-              2,
-            );
+            math.pow(math.sin(dLon / 2), 2);
 
     final value = a.toDouble().clamp(0.0, 1.0);
 
@@ -241,7 +237,59 @@ class _LotsTabState extends State<LotsTab> {
         );
   }
 
-  // Tìm kiếm và sắp xếp bãi xe gần nhất.
+  // Tìm bãi gần nhất trong toàn bộ danh sách.
+  ParkingLot? get _nearestLot {
+    ParkingLot? nearest;
+    double? nearestDistance;
+
+    for (final lot in _lots) {
+      final distance = _distanceTo(lot);
+
+      if (distance == null) continue;
+
+      if (nearestDistance == null ||
+          distance < nearestDistance) {
+        nearest = lot;
+        nearestDistance = distance;
+      }
+    }
+
+    return nearest;
+  }
+
+  // Nội dung tự động hiển thị trên đầu màn hình.
+  String get _nearestMessage {
+    if (_locationLoading) {
+      return 'Đang tìm bãi xe gần nhất...';
+    }
+
+    if (_locationMessage != null) {
+      return _locationMessage!;
+    }
+
+    if (_currentLatitude == null) {
+      return 'Đang xác định vị trí...';
+    }
+
+    if (_loading) {
+      return 'Đang tải danh sách bãi xe...';
+    }
+
+    if (_error != null && _lots.isEmpty) {
+      return 'Không thể tải thông tin bãi xe.';
+    }
+
+    final nearest = _nearestLot;
+
+    if (nearest == null) {
+      return 'Chưa tìm được bãi xe có tọa độ hợp lệ.';
+    }
+
+    return 'Gần nhất: ${nearest.name} '
+        '(${_distanceLabel(nearest)})';
+  }
+
+  // Tìm kiếm và sắp xếp bãi xe gần đến xa.
   List<ParkingLot> get _filteredLots {
     final keyword = _keyword.trim().toLowerCase();
 
@@ -298,7 +346,6 @@ class _LotsTabState extends State<LotsTab> {
       );
     }
 
-    // Luôn tải lại khi quay về màn hình chi tiết.
     await _load(silent: true);
   }
 
@@ -306,13 +353,14 @@ class _LotsTabState extends State<LotsTab> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final filteredLots = _filteredLots;
+    final nearestLot = _nearestLot;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F8FC),
       body: SafeArea(
         child: Column(
           children: [
-            // Thanh tìm kiếm.
+            // THANH TÌM KIẾM
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 16,
@@ -323,8 +371,7 @@ class _LotsTabState extends State<LotsTab> {
               child: Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius:
-                      BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(
@@ -343,8 +390,7 @@ class _LotsTabState extends State<LotsTab> {
                     });
                   },
                   decoration: InputDecoration(
-                    hintText:
-                        'Tìm theo tên hoặc địa chỉ...',
+                    hintText: 'Tìm theo tên hoặc địa chỉ...',
                     hintStyle: TextStyle(
                       color: Colors.grey.shade500,
                       fontSize: 14,
@@ -376,7 +422,7 @@ class _LotsTabState extends State<LotsTab> {
               ),
             ),
 
-            // Thông báo vị trí.
+            // TỰ ĐỘNG HIỂN THỊ BÃI XE GẦN NHẤT
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: 18,
@@ -391,13 +437,11 @@ class _LotsTabState extends State<LotsTab> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      _locationLoading
-                          ? 'Đang xác định vị trí...'
-                          : _locationMessage ??
-                              'Bãi xe gần bạn nhất',
+                      _nearestMessage,
                       style: TextStyle(
                         fontSize: 12,
                         color: Colors.grey.shade700,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -418,7 +462,7 @@ class _LotsTabState extends State<LotsTab> {
               ),
             ),
 
-            // Tiêu đề danh sách.
+            // TIÊU ĐỀ DANH SÁCH
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 18,
@@ -459,14 +503,14 @@ class _LotsTabState extends State<LotsTab> {
               ),
             ),
 
+            // DANH SÁCH BÃI XE
             Expanded(
               child: ListStateView(
                 loading: _loading,
                 error: _error,
                 isEmpty: _lots.isEmpty,
                 emptyText: 'Chưa có bãi xe nào.',
-                emptyIcon:
-                    Icons.local_parking_outlined,
+                emptyIcon: Icons.local_parking_outlined,
                 onRefresh: () => _load(),
                 child: filteredLots.isEmpty
                     ? ListView(
@@ -484,8 +528,7 @@ class _LotsTabState extends State<LotsTab> {
                     : ListView.builder(
                         physics:
                             const AlwaysScrollableScrollPhysics(),
-                        padding:
-                            const EdgeInsets.fromLTRB(
+                        padding: const EdgeInsets.fromLTRB(
                           16,
                           0,
                           16,
@@ -497,10 +540,8 @@ class _LotsTabState extends State<LotsTab> {
 
                           return _LotCard(
                             lot: lot,
-                            distanceLabel:
-                                _distanceLabel(lot),
-                            isNearest: index == 0 &&
-                                _distanceTo(lot) != null,
+                            distanceLabel: _distanceLabel(lot),
+                            isNearest: lot.id == nearestLot?.id,
                             onTap: () => _openDetail(lot),
                           );
                         },
@@ -542,9 +583,7 @@ class _LotCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(
-              alpha: 0.045,
-            ),
+            color: Colors.black.withValues(alpha: 0.045),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -558,28 +597,22 @@ class _LotCard extends StatelessWidget {
           child: Row(
             children: [
               _LotImage(imageUrl: lot.imageUrl),
-
               const SizedBox(width: 12),
-
               Expanded(
                 child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (isNearest)
                       Container(
-                        margin:
-                            const EdgeInsets.only(
+                        margin: const EdgeInsets.only(
                           bottom: 5,
                         ),
-                        padding:
-                            const EdgeInsets.symmetric(
+                        padding: const EdgeInsets.symmetric(
                           horizontal: 8,
                           vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          color:
-                              const Color(0xFFEDF0FF),
+                          color: const Color(0xFFEDF0FF),
                           borderRadius:
                               BorderRadius.circular(6),
                         ),
@@ -592,34 +625,27 @@ class _LotCard extends StatelessWidget {
                           ),
                         ),
                       ),
-
                     Text(
                       lot.name,
                       maxLines: 2,
-                      overflow:
-                          TextOverflow.ellipsis,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: Color(0xFF25283A),
                       ),
                     ),
-
                     const SizedBox(height: 5),
-
                     Text(
                       lot.address,
                       maxLines: 2,
-                      overflow:
-                          TextOverflow.ellipsis,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
                         color: Colors.grey.shade600,
                       ),
                     ),
-
                     const SizedBox(height: 8),
-
                     if (lot.hourlyPrice > 0)
                       Text(
                         '${_formatPrice(lot.hourlyPrice)} đ/giờ',
@@ -629,9 +655,7 @@ class _LotCard extends StatelessWidget {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-
                     const SizedBox(height: 6),
-
                     Row(
                       children: [
                         Icon(
@@ -648,14 +672,12 @@ class _LotCard extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 12,
                               color: spaceColor,
-                              fontWeight:
-                                  FontWeight.w600,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
                       ],
                     ),
-
                     if (distanceLabel != null) ...[
                       const SizedBox(height: 5),
                       Row(
@@ -679,9 +701,7 @@ class _LotCard extends StatelessWidget {
                   ],
                 ),
               ),
-
               const SizedBox(width: 6),
-
               Icon(
                 Icons.chevron_right,
                 color: Colors.grey.shade500,
@@ -716,8 +736,7 @@ class _LotImage extends StatelessWidget {
     final uri = Uri.tryParse(imageUrl.trim());
 
     final valid = uri != null &&
-        (uri.scheme == 'https' ||
-            uri.scheme == 'http') &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
         uri.host.isNotEmpty;
 
     return ClipRRect(

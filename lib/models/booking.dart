@@ -20,21 +20,34 @@ class Booking {
   });
 
   final int id;
+
   final String lotName;
+
   final String plate;
+
   final int hours;
+
+  // Tổng tiền do backend tính toán.
   final double totalPrice;
+
   final String status;
+
   final String slotName;
 
   final DateTime? createdAt;
+
   final DateTime? startAt;
+
   final DateTime? endAt;
+
   final String? bookingCode;
 
   final String paymentStatus;
+
   final String? paymentCode;
+
   final String? paymentQrUrl;
+
   final DateTime? paymentExpiresAt;
 
   // =========================================
@@ -99,9 +112,11 @@ class Booking {
   // =========================================
 
   bool get canPay {
-    // Backend mới chưa xác nhận hỗ trợ thanh toán.
-    return false;
-  }
+  return (status == 'da_dat' ||
+          status == 'active' ||
+          status == 'cho_thanh_toan') &&
+      paymentStatus == 'chua_thanh_toan';
+}
 
   // =========================================
   // KIỂM TRA CÓ THỂ HỦY ĐẶT CHỖ
@@ -119,25 +134,27 @@ class Booking {
   // =========================================
 
   factory Booking.fromJson(Map<String, dynamic> json) {
+    // Thời gian bắt đầu đặt chỗ.
     final startAt = _parseDate(
-      json['bat_dau'] ??
-          json['thoi_gian_bat_dau'] ??
-          json['start_at'],
+      json['bat_dau'] ?? json['thoi_gian_bat_dau'] ?? json['start_at'],
     );
 
+    // Thời gian kết thúc đặt chỗ.
     final endAt = _parseDate(
-      json['het_han'] ??
-          json['thoi_gian_ket_thuc'] ??
-          json['end_at'],
+      json['het_han'] ?? json['thoi_gian_ket_thuc'] ?? json['end_at'],
     );
 
+    // Thời gian tạo đơn.
     final createdAt = _parseDate(
-      json['tao_luc'] ??
-          json['ngay_tao'] ??
-          json['created_at'],
+      json['tao_luc'] ?? json['ngay_tao'] ?? json['created_at'],
     );
 
-    // Tính số giờ nếu Backend không trả về.
+    // =====================================
+    // TÍNH SỐ GIỜ
+    // =====================================
+
+    // Tự tính số giờ nếu backend
+    // không trả về trường so_gio.
     var calculatedHours = 0;
 
     if (startAt != null && endAt != null) {
@@ -148,15 +165,13 @@ class Booking {
       }
     }
 
-    final rawHours = toInt(
-      json['so_gio'] ?? json['hours'],
-    );
+    final rawHours = toInt(json['so_gio'] ?? json['hours']);
 
-    // Chuẩn hóa trạng thái đặt chỗ.
-    final rawStatus = (toStr(
-              json['trang_thai'] ?? json['status'],
-            ) ??
-            'da_dat')
+    // =====================================
+    // CHUẨN HÓA TRẠNG THÁI ĐẶT CHỖ
+    // =====================================
+
+    final rawStatus = (toStr(json['trang_thai'] ?? json['status']) ?? 'da_dat')
         .toLowerCase();
 
     final normalizedStatus = switch (rawStatus) {
@@ -164,12 +179,11 @@ class Booking {
 
       'da_huy' || 'cancelled' || 'canceled' => 'cancelled',
 
-      'hoan_thanh' ||
-      'da_hoan_thanh' ||
-      'completed' =>
-        'completed',
+      'hoan_thanh' || 'da_hoan_thanh' || 'completed' => 'completed',
 
       'dang_cho' || 'cho_xac_nhan' => 'cho_xac_nhan',
+
+      'cho_thanh_toan' || 'pending_payment' => 'cho_thanh_toan',
 
       'dang_giu_cho' || 'active' => 'active',
 
@@ -180,14 +194,16 @@ class Booking {
       _ => rawStatus,
     };
 
-    // Trạng thái thanh toán (giữ để tương thích giao diện cũ).
+    // =====================================
+    // CHUẨN HÓA TRẠNG THÁI THANH TOÁN
+    // =====================================
+
     final explicitPaymentStatus = toStr(
-      json['trang_thai_thanh_toan'] ??
-          json['payment_status'],
+      json['trang_thai_thanh_toan'] ?? json['payment_status'],
     );
 
-    final normalizedPaymentStatus = switch (
-        explicitPaymentStatus?.toLowerCase()) {
+    final normalizedPaymentStatus = switch (explicitPaymentStatus
+        ?.toLowerCase()) {
       'da_thanh_toan' || 'paid' => 'da_thanh_toan',
 
       'het_han' || 'expired' => 'het_han',
@@ -199,59 +215,55 @@ class Booking {
       _ => 'chua_thanh_toan',
     };
 
+    // =====================================
+    // TỔNG TIỀN TỪ BACKEND
+    // =====================================
+
+    final totalPrice = toDouble(
+      json['tong_tien'] ??
+          json['total_price'] ??
+          json['gia_tien'] ??
+          json['gia'],
+    );
+
+    // =====================================
+    // TẠO ĐỐI TƯỢNG BOOKING
+    // =====================================
+
     return Booking(
       id: toInt(json['id']),
 
-      lotName: toStr(
-            json['ten_bai'] ??
-                json['ten_bai_xe'] ??
-                json['lot_name'],
-          ) ??
+      lotName:
+          toStr(json['ten_bai'] ?? json['ten_bai_xe'] ?? json['lot_name']) ??
           '',
 
-      plate: toStr(
-            json['bien_so'] ??
-                json['bien_so_xe'] ??
-                json['plate'],
-          ) ??
-          '',
+      plate:
+          toStr(json['bien_so'] ?? json['bien_so_xe'] ?? json['plate']) ?? '',
 
-      slotName: toStr(
-            json['ma_cho'] ?? json['slot_name'],
-          ) ??
-          '',
+      slotName: toStr(json['ma_cho'] ?? json['slot_name']) ?? '',
 
       hours: rawHours > 0 ? rawHours : calculatedHours,
 
-      totalPrice: toDouble(
-        json['tong_tien'] ??
-            json['total_price'] ??
-            json['gia_tien'],
-      ),
+      totalPrice: totalPrice,
 
       status: normalizedStatus,
 
       createdAt: createdAt,
+
       startAt: startAt,
+
       endAt: endAt,
 
-      bookingCode: toStr(
-        json['ma_dat_cho'] ?? json['booking_code'],
-      ),
+      bookingCode: toStr(json['ma_dat_cho'] ?? json['booking_code']),
 
       paymentStatus: normalizedPaymentStatus,
 
-      paymentCode: toStr(
-        json['ma_thanh_toan'] ?? json['payment_code'],
-      ),
+      paymentCode: toStr(json['ma_thanh_toan'] ?? json['payment_code']),
 
-      paymentQrUrl: toStr(
-        json['qr_url'] ?? json['payment_qr_url'],
-      ),
+      paymentQrUrl: toStr(json['qr_url'] ?? json['payment_qr_url']),
 
       paymentExpiresAt: _parseDate(
-        json['han_thanh_toan'] ??
-            json['payment_expires_at'],
+        json['han_thanh_toan'] ?? json['payment_expires_at'],
       ),
     );
   }
@@ -261,7 +273,9 @@ class Booking {
   // =========================================
 
   static DateTime? _parseDate(dynamic value) {
-    if (value == null) return null;
+    if (value == null) {
+      return null;
+    }
 
     return DateTime.tryParse(value.toString())?.toLocal();
   }

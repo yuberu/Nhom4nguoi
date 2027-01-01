@@ -6,6 +6,13 @@ class HttpError extends Error {
   }
 }
 
+// Danh sách loại xe
+const LOAI_XE = [
+  'xe_may',
+  'o_to',
+  'xe_dap',
+];
+
 // Xử lý lỗi của các hàm async
 function boc(fn) {
   return (req, res, next) => {
@@ -15,7 +22,6 @@ function boc(fn) {
 
 // Kiểm tra ID
 function layId(value, ten = 'id') {
-  // Hỗ trợ cả layId(req) và layId(req.params.id)
   if (value && typeof value === 'object') {
     value = value.params?.id;
   }
@@ -25,7 +31,7 @@ function layId(value, ten = 'id') {
   if (!Number.isInteger(number) || number <= 0) {
     throw new HttpError(
       400,
-      `${ten} phải là số nguyên dương`
+      `${ten} phải là số nguyên dương`,
     );
   }
 
@@ -36,12 +42,18 @@ function layId(value, ten = 'id') {
 function batBuocTrongDanhSach(
   value,
   danhSach,
-  ten = 'Giá trị'
+  ten = 'Giá trị',
 ) {
+  if (!Array.isArray(danhSach)) {
+    throw new Error(
+      `Danh sách kiểm tra của ${ten} chưa được cấu hình`,
+    );
+  }
+
   if (!danhSach.includes(value)) {
     throw new HttpError(
       400,
-      `${ten} chỉ nhận: ${danhSach.join(', ')}`
+      `${ten} chỉ nhận: ${danhSach.join(', ')}`,
     );
   }
 
@@ -51,6 +63,29 @@ function batBuocTrongDanhSach(
 // Kiểm tra số nguyên dương
 function batBuocSoNguyen(value, ten = 'Giá trị') {
   return layId(value, ten);
+}
+
+// Kiểm tra số không âm
+function batBuocSoKhongAm(value, ten = 'Giá trị') {
+  if (
+    value === undefined ||
+    value === null ||
+    value === '' ||
+    typeof value === 'boolean'
+  ) {
+    throw new HttpError(400, `Vui lòng nhập ${ten}`);
+  }
+
+  const number = Number(value);
+
+  if (!Number.isFinite(number) || number < 0) {
+    throw new HttpError(
+      400,
+      `${ten} phải là số không âm`,
+    );
+  }
+
+  return number;
 }
 
 // Kiểm tra thời gian
@@ -67,6 +102,7 @@ function batBuocThoiGian(value, ten = 'Thời gian') {
 
   return date;
 }
+
 // Kiểm tra chuỗi ký tự
 function batBuocChuoi(value, ten, min, max) {
   if (typeof value !== 'string') {
@@ -78,7 +114,7 @@ function batBuocChuoi(value, ten, min, max) {
   if (chuoi.length < min || chuoi.length > max) {
     throw new HttpError(
       400,
-      `${ten} phải từ ${min} đến ${max} ký tự`
+      `${ten} phải từ ${min} đến ${max} ký tự`,
     );
   }
 
@@ -89,8 +125,10 @@ module.exports = {
   HttpError,
   boc,
   layId,
+  LOAI_XE,
   batBuocChuoi,
   batBuocTrongDanhSach,
   batBuocSoNguyen,
+  batBuocSoKhongAm,
   batBuocThoiGian,
 };

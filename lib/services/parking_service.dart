@@ -35,13 +35,18 @@ class ParkingService {
     String username,
     String password,
   ) async {
-    final response = await _api.post('/auth/login', {
-      'ten_dang_nhap': username.trim(),
-      'mat_khau': password,
-    });
+    final response = await _api.post(
+      '/auth/login',
+      {
+        'ten_dang_nhap': username.trim(),
+        'mat_khau': password,
+      },
+    );
 
     final data = _unwrapMap(response);
-    final rawToken = data['token'] ?? data['accessToken'];
+
+    final rawToken =
+        data['token'] ?? data['accessToken'];
 
     if (rawToken == null ||
         rawToken.toString().trim().isEmpty ||
@@ -52,7 +57,9 @@ class ParkingService {
     }
 
     final token = rawToken.toString().trim();
-    final user = AppUser.fromJson(_getUserMap(data));
+
+    final user =
+        AppUser.fromJson(_getUserMap(data));
 
     _validateCustomer(user);
 
@@ -76,14 +83,19 @@ class ParkingService {
     required String password,
     String? username,
   }) async {
-    await _api.post('/auth/register', {
-      'ten_dang_nhap':
-          (username ?? email).trim().toLowerCase(),
-      'mat_khau': password,
-      'ho_ten': fullName.trim(),
-      'email': email.trim().toLowerCase(),
-      'so_dien_thoai': phone.trim(),
-    });
+    await _api.post(
+      '/auth/register',
+      {
+        'ten_dang_nhap':
+            (username ?? email)
+                .trim()
+                .toLowerCase(),
+        'mat_khau': password,
+        'ho_ten': fullName.trim(),
+        'email': email.trim().toLowerCase(),
+        'so_dien_thoai': phone.trim(),
+      },
+    );
   }
 
   // =========================================
@@ -107,7 +119,9 @@ class ParkingService {
     final response = await _api.get('/auth/me');
 
     final data = _unwrapMap(response);
-    final user = AppUser.fromJson(_getUserMap(data));
+
+    final user =
+        AppUser.fromJson(_getUserMap(data));
 
     try {
       _validateCustomer(user);
@@ -125,10 +139,15 @@ class ParkingService {
   // =========================================
 
   Future<List<ParkingLot>> getLots() async {
-    final response = await _api.get(kParkingLotsPath);
+    final response =
+        await _api.get(kParkingLotsPath);
 
     return _asList(response)
-        .map((e) => ParkingLot.fromJson(_asMap(e)))
+        .map(
+          (e) => ParkingLot.fromJson(
+            _asMap(e),
+          ),
+        )
         .toList();
   }
 
@@ -136,13 +155,16 @@ class ParkingService {
   // DANH SÁCH CHỖ ĐỖ
   // =========================================
 
-  Future<List<Map<String, dynamic>>> getParkingSlots(
+  Future<List<Map<String, dynamic>>>
+      getParkingSlots(
     int lotId, {
     String? vehicleType,
     String? status,
   }) async {
     if (lotId <= 0) {
-      throw ApiException('Bãi xe không hợp lệ.');
+      throw ApiException(
+        'Bãi xe không hợp lệ.',
+      );
     }
 
     final query = <String, String>{};
@@ -174,10 +196,15 @@ class ParkingService {
   // =========================================
 
   Future<List<Vehicle>> getVehicles() async {
-    final response = await _api.get(kVehiclesPath);
+    final response =
+        await _api.get(kVehiclesPath);
 
     return _asList(response)
-        .map((e) => Vehicle.fromJson(_asMap(e)))
+        .map(
+          (e) => Vehicle.fromJson(
+            _asMap(e),
+          ),
+        )
         .toList();
   }
 
@@ -229,7 +256,9 @@ class ParkingService {
       );
     }
 
-    await _api.delete('$kVehiclesPath/$id');
+    await _api.delete(
+      '$kVehiclesPath/$id',
+    );
   }
 
   Map<String, dynamic> _vehiclePayload({
@@ -239,22 +268,32 @@ class ParkingService {
   }) {
     return {
       'bien_so': plate.trim(),
-      'loai_xe': _normalizeVehicleType(type),
+      'loai_xe':
+          _normalizeVehicleType(type),
       'hang_xe': brand.trim(),
     };
   }
 
   // =========================================
-  // ĐẶT CHỖ
+  // DANH SÁCH ĐẶT CHỖ
   // =========================================
 
   Future<List<Booking>> getBookings() async {
-    final response = await _api.get(kBookingsPath);
+    final response =
+        await _api.get(kBookingsPath);
 
     return _asList(response)
-        .map((e) => Booking.fromJson(_asMap(e)))
+        .map(
+          (e) => Booking.fromJson(
+            _asMap(e),
+          ),
+        )
         .toList();
   }
+
+  // =========================================
+  // CHI TIẾT ĐẶT CHỖ
+  // =========================================
 
   Future<Booking> getBookingDetail(
     int bookingId,
@@ -274,6 +313,69 @@ class ParkingService {
     );
   }
 
+  // =========================================
+  // LẤY BẢNG GIÁ GỬI XE
+  // =========================================
+
+  Future<Map<String, num>> getBookingPrice({
+    required int lotId,
+    required int vehicleId,
+  }) async {
+    if (lotId <= 0) {
+      throw ApiException(
+        'Bãi xe không hợp lệ.',
+      );
+    }
+
+    if (vehicleId <= 0) {
+      throw ApiException(
+        'Vui lòng chọn phương tiện.',
+      );
+    }
+
+    final query = Uri(
+      queryParameters: {
+        'bai_xe_id': lotId.toString(),
+        'xe_id': vehicleId.toString(),
+      },
+    ).query;
+
+    final response = await _api.get(
+      '$kBookingsPath/gia?$query',
+    );
+
+    final data = _unwrapMap(response);
+
+    final hourlyPrice = num.tryParse(
+      data['gia_theo_gio']?.toString() ?? '',
+    );
+
+    final dailyMaxPrice = num.tryParse(
+      data['gia_toi_da_ngay']?.toString() ?? '',
+    );
+
+    if (hourlyPrice == null ||
+        dailyMaxPrice == null ||
+        !hourlyPrice.isFinite ||
+        !dailyMaxPrice.isFinite ||
+        hourlyPrice < 0 ||
+        dailyMaxPrice < 0) {
+      throw ApiException(
+        'Máy chủ không trả về '
+        'bảng giá gửi xe hợp lệ.',
+      );
+    }
+
+    return {
+      'gia_theo_gio': hourlyPrice,
+      'gia_toi_da_ngay': dailyMaxPrice,
+    };
+  }
+
+  // =========================================
+  // TẠO ĐƠN ĐẶT CHỖ
+  // =========================================
+
   Future<Booking> createBooking({
     required int lotId,
     required int vehicleId,
@@ -282,7 +384,9 @@ class ParkingService {
     DateTime? startTime,
   }) async {
     if (lotId <= 0) {
-      throw ApiException('Bãi xe không hợp lệ.');
+      throw ApiException(
+        'Bãi xe không hợp lệ.',
+      );
     }
 
     if (vehicleId <= 0) {
@@ -303,6 +407,12 @@ class ParkingService {
           vehicleId: vehicleId,
         );
 
+    if (selectedSlotId <= 0) {
+      throw ApiException(
+        'Mã chỗ đỗ không hợp lệ.',
+      );
+    }
+
     final start =
         (startTime ?? DateTime.now()).toUtc();
 
@@ -320,19 +430,98 @@ class ParkingService {
       },
     );
 
-    return Booking.fromJson(
-      _unwrapMap(response),
+    final data = _unwrapMap(response);
+
+    return Booking.fromJson(data);
+  }
+  // =========================================
+// TẠO NHIỀU ĐƠN ĐẶT CHỖ CÙNG LÚC
+// =========================================
+
+Future<List<Booking>> createMultipleBookings({
+  required int lotId,
+  required List<int> vehicleIds,
+  required int hours,
+  DateTime? startTime,
+}) async {
+  if (lotId <= 0) {
+    throw ApiException(
+      'Bãi xe không hợp lệ.',
     );
   }
+
+  if (vehicleIds.isEmpty) {
+    throw ApiException(
+      'Vui lòng chọn ít nhất một phương tiện.',
+    );
+  }
+
+  if (vehicleIds.any((id) => id <= 0)) {
+    throw ApiException(
+      'Danh sách phương tiện không hợp lệ.',
+    );
+  }
+
+  if (vehicleIds.toSet().length !=
+      vehicleIds.length) {
+    throw ApiException(
+      'Danh sách phương tiện bị trùng.',
+    );
+  }
+
+  if (hours < 1 || hours > 24) {
+    throw ApiException(
+      'Số giờ đặt chỗ phải từ 1 đến 24.',
+    );
+  }
+
+  final start =
+      (startTime ?? DateTime.now()).toUtc();
+
+  final end = start.add(
+    Duration(hours: hours),
+  );
+
+  final response = await _api.post(
+    '$kBookingsPath/nhieu-xe',
+    {
+      'bai_xe_id': lotId,
+      'xe_ids': vehicleIds,
+      'bat_dau': start.toIso8601String(),
+      'het_han': end.toIso8601String(),
+    },
+  );
+
+  final bookings = _asList(response)
+      .map(
+        (item) => Booking.fromJson(
+          _asMap(item),
+        ),
+      )
+      .toList();
+
+  if (bookings.isEmpty) {
+    throw ApiException(
+      'Máy chủ không trả về đơn đặt chỗ.',
+    );
+  }
+
+  return bookings;
+}
+
+  // =========================================
+  // TÌM CHỖ ĐỖ TRỐNG
+  // =========================================
 
   Future<int> _findAvailableSlot({
     required int lotId,
     required int vehicleId,
   }) async {
-    final response = await _api.get(kVehiclesPath);
+    final response =
+        await _api.get(kVehiclesPath);
 
-    final vehicles = _asList(response)
-        .map(_asMap);
+    final vehicles =
+        _asList(response).map(_asMap);
 
     Map<String, dynamic>? selectedVehicle;
 
@@ -351,7 +540,9 @@ class ParkingService {
     }
 
     final vehicleType = _normalizeVehicleType(
-      selectedVehicle['loai_xe']?.toString() ?? '',
+      selectedVehicle['loai_xe']
+              ?.toString() ??
+          '',
     );
 
     final slots = await getParkingSlots(
@@ -362,7 +553,8 @@ class ParkingService {
 
     if (slots.isEmpty) {
       throw ApiException(
-        'Bãi xe hiện không còn chỗ trống phù hợp.',
+        'Bãi xe hiện không còn '
+        'chỗ trống phù hợp.',
       );
     }
 
@@ -379,6 +571,10 @@ class ParkingService {
     return slotId;
   }
 
+  // =========================================
+  // HỦY ĐẶT CHỖ
+  // =========================================
+
   Future<void> cancelBooking(
     int bookingId,
   ) async {
@@ -394,19 +590,16 @@ class ParkingService {
   // VÉ THÁNG
   // =========================================
 
-  /// Lấy danh sách vé tháng của khách hàng.
   Future<List<Map<String, dynamic>>>
       getMonthlyTickets() async {
-    final response = await _api.get(
-      kMonthlyTicketsPath,
-    );
+    final response =
+        await _api.get(kMonthlyTicketsPath);
 
     return _asList(response)
         .map(_asMap)
         .toList();
   }
 
-  /// Đăng ký vé tháng mới.
   Future<Map<String, dynamic>>
       createMonthlyTicket({
     required int vehicleId,
@@ -445,7 +638,10 @@ class ParkingService {
     return _unwrapMap(response);
   }
 
-  /// Gia hạn vé tháng đã đăng ký.
+  // =========================================
+  // GIA HẠN VÉ THÁNG
+  // =========================================
+
   Future<Map<String, dynamic>>
       renewMonthlyTicket({
     required int ticketId,
@@ -476,33 +672,164 @@ class ParkingService {
   }
 
   // =========================================
-  // THANH TOÁN
+  // HỦY VÉ THÁNG
   // =========================================
 
-  Future<Map<String, dynamic>> createPayment(
-    int bookingId,
-  ) async {
-    throw ApiException(
-      'Backend mới chưa xác nhận hỗ trợ thanh toán QR.',
+  Future<void> cancelMonthlyTicket({
+    required int ticketId,
+  }) async {
+    if (ticketId <= 0) {
+      throw ApiException(
+        'Mã vé tháng không hợp lệ.',
+      );
+    }
+
+    await _api.patch(
+      '$kMonthlyTicketsPath/$ticketId/huy',
+      {},
     );
   }
 
-  Future<Map<String, dynamic>> getPaymentStatus(
+  // =========================================
+  // LẤY ĐƠN GIÁ VÉ THÁNG
+  // =========================================
+
+  Future<num> getMonthlyTicketPrice({
+    required int vehicleId,
+    required int lotId,
+  }) async {
+    if (vehicleId <= 0 || lotId <= 0) {
+      throw ApiException(
+        'Xe hoặc bãi xe không hợp lệ.',
+      );
+    }
+
+    final query = Uri(
+      queryParameters: {
+        'xe_id': vehicleId.toString(),
+        'bai_xe_id': lotId.toString(),
+      },
+    ).query;
+
+    final response = await _api.get(
+      '$kMonthlyTicketsPath/gia?$query',
+    );
+
+    final data = _unwrapMap(response);
+
+    final rawPrice =
+        data['don_gia'] ??
+        data['gia_ve_thang'] ??
+        data['gia'];
+
+    final price = num.tryParse(
+      rawPrice?.toString() ?? '',
+    );
+
+    if (price == null ||
+        !price.isFinite ||
+        price < 0) {
+      throw ApiException(
+        'Máy chủ không trả về '
+        'đơn giá vé tháng hợp lệ.',
+      );
+    }
+
+    return price;
+  }
+
+  // =========================================
+  // THANH TOÁN MÔ PHỎNG
+  // =========================================
+
+  // Không sử dụng SePay.
+  // QR được tạo trực tiếp tại Flutter.
+  Future<Map<String, dynamic>>
+      createPayment(
     int bookingId,
   ) async {
+    _validateBookingId(bookingId);
+
     throw ApiException(
-      'Backend mới chưa xác nhận API trạng thái thanh toán.',
+      'Chức năng tạo QR từ máy chủ '
+      'không được sử dụng.',
     );
   }
+
+  // =========================================
+  // LẤY TRẠNG THÁI THANH TOÁN
+  // =========================================
+
+  Future<Map<String, dynamic>>
+      getPaymentStatus(
+    int bookingId,
+  ) async {
+    _validateBookingId(bookingId);
+
+    final booking =
+        await getBookingDetail(bookingId);
+
+    return {
+      'id': booking.id,
+      'trang_thai_thanh_toan':
+          booking.paymentStatus,
+      'trang_thai': booking.status,
+    };
+  }
+
+  // =========================================
+  // XÁC NHẬN ĐÃ THANH TOÁN
+  // =========================================
 
   Future<Booking> confirmPayment(
-    int bookingId,
-  ) async {
+  int bookingId,
+) async {
+  _validateBookingId(bookingId);
+
+  final response = await _api.patch(
+    '$kBookingsPath/$bookingId/thanh-toan',
+    {},
+  );
+
+  return Booking.fromJson(
+    _unwrapMap(response),
+  );
+}
+// =========================================
+// XÁC NHẬN THANH TOÁN NHIỀU ĐƠN
+// =========================================
+
+Future<List<Booking>> confirmMultiplePayments(
+  List<int> bookingIds,
+) async {
+  if (bookingIds.isEmpty ||
+      bookingIds.any((id) => id <= 0)) {
     throw ApiException(
-      'Backend mới chưa xác nhận API thanh toán.',
+      'Danh sách đơn đặt chỗ không hợp lệ.',
     );
   }
 
+  if (bookingIds.toSet().length != bookingIds.length) {
+    throw ApiException(
+      'Danh sách đơn đặt chỗ bị trùng.',
+    );
+  }
+
+  final response = await _api.patch(
+    '$kBookingsPath/nhieu-xe/thanh-toan',
+    {
+      'booking_ids': bookingIds,
+    },
+  );
+
+  return _asList(response)
+      .map(
+        (item) => Booking.fromJson(
+          _asMap(item),
+        ),
+      )
+      .toList();
+}
   // =========================================
   // HÀM HỖ TRỢ
   // =========================================
@@ -514,7 +841,8 @@ class ParkingService {
 
     if (role != 'khach_hang') {
       throw ApiException(
-        'Ứng dụng hiện chỉ hỗ trợ tài khoản khách hàng.',
+        'Ứng dụng hiện chỉ hỗ trợ '
+        'tài khoản khách hàng.',
       );
     }
   }
@@ -573,7 +901,8 @@ class ParkingService {
     }
 
     throw ApiException(
-      'Máy chủ không trả về thông tin người dùng.',
+      'Máy chủ không trả về '
+      'thông tin người dùng.',
     );
   }
 
@@ -585,7 +914,8 @@ class ParkingService {
     }
 
     throw ApiException(
-      'Dữ liệu máy chủ trả về không hợp lệ.',
+      'Dữ liệu máy chủ trả về '
+      'không hợp lệ.',
     );
   }
 
@@ -627,7 +957,8 @@ class ParkingService {
     }
 
     throw ApiException(
-      'Dữ liệu danh sách máy chủ trả về không hợp lệ.',
+      'Dữ liệu danh sách máy chủ '
+      'trả về không hợp lệ.',
     );
   }
 }

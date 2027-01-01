@@ -1,9 +1,7 @@
-const express = require('express');
-const { randomUUID } = require('crypto');
-
-const router = express.Router();
-
+﻿
+const router = require('express').Router();
 const pool = require('../config/database');
+
 const { xacThuc } = require('../middleware/authMiddleware');
 
 const {
@@ -11,946 +9,856 @@ const {
   boc,
   layId,
   batBuocSoNguyen,
+  batBuocThoiGian,
 } = require('../utils/http');
 
-router.use(xacThuc);
+const query = (text, params) => pool.query(text, params);
+
+const TRANG_THAI = [
+  'da_dat',
+  'da_huy',
+  'het_han',
+  'hoan_thanh',
+];
 
 // =========================================
-// SQL TRẢ DỮ LIỆU ĐẶT CHỖ
+// GIAO DỊCH DATABASE
 // =========================================
 
-const sqlDatCho = `
-  SELECT
-    d.id,
-    d.nguoi_dung_id,
-    d.xe_id,
-    d.cho_do_id,
-    d.bat_dau,
-    d.het_han,
-    d.trang_thai,
-    d.tao_luc,
-    d.qr_token,
-    d.nhom_dat_cho_id,
-    d.trang_thai_thanh_toan,
+async function giaoDich(callback) {
+  const client = await pool.connect();
 
-    b.ten AS ten_bai_xe,
+  try {
+    await client.query('BEGIN');
 
-    COALESCE(
-      to_jsonb(x)->>'bien_so',
-      to_jsonb(x)->>'bien_so_xe',
-      ''
-    ) AS bien_so,
+    const ketQua = await callback(client);
 
-    c.ma_cho,
+    await client.query('COMMIT');
 
-    EXTRACT(
-      EPOCH FROM (d.het_han - d.bat_dau)
-    ) AS thoi_gian_giay,
-
-    CASE
-      WHEN g.gia_theo_gio IS NULL
-        OR g.gia_toi_da_ngay IS NULL
-      THEN NULL
-
-      ELSE
-        FLOOR(
-          CEIL(
-            EXTRACT(
-              EPOCH FROM (d.het_han - d.bat_dau)
-            ) / 3600
-          ) / 24
-        ) * g.gia_toi_da_ngay
-
-        +
-
-        LEAST(
-          MOD(
-            CEIL(
-              EXTRACT(
-                EPOCH FROM (d.het_han - d.bat_dau)
-              ) / 3600
-            ),
-            24
-          ) * g.gia_theo_gio,
-          g.gia_toi_da_ngay
-        )
-    END AS tong_tien
-
-  FROM dat_cho d
-
-  JOIN cho_do c
-    ON c.id = d.cho_do_id
-
-  JOIN bai_xe b
-    ON b.id = c.bai_xe_id
-
-  JOIN xe x
-    ON x.id = d.xe_id
-
-  LEFT JOIN LATERAL (
-    SELECT
-      gia_theo_gio,
-      gia_toi_da_ngay
-
-    FROM bang_gia
-
-    WHERE bai_xe_id = c.bai_xe_id
-      AND loai_xe = x.loai_xe
-
-    ORDER BY id DESC
-    LIMIT 1
-  ) g ON TRUE
-`;
-
-// =========================================
-// HÀM KIỂM TRA THỜI GIAN
-// =========================================
-
-function kiemTraThoiGian(body) {
-  const { bat_dau, het_han } = body;
-
-  if (!bat_dau || !het_han) {
-    throw new HttpError(
-      400,
-      'Vui lòng nhập thời gian bắt đầu và kết thúc'
-    );
+    return ketQua;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
-
-  const batDau = new Date(bat_dau);
-  const hetHan = new Date(het_han);
-
-  if (
-    Number.isNaN(batDau.getTime()) ||
-    Number.isNaN(hetHan.getTime())
-  ) {
-    throw new HttpError(
-      400,
-      'Thời gian đặt chỗ không hợp lệ'
-    );
-  }
-
-  if (hetHan <= batDau) {
-    throw new HttpError(
-      400,
-      'Thời gian kết thúc phải sau thời gian bắt đầu'
-    );
-  }
-
-  return { batDau, hetHan };
 }
 
 // =========================================
-// HÀM KIỂM TRA BẢNG GIÁ
+// LẤY THÔNG TIN ĐƠN ĐẶT CHỖ KÈM GIÁ
+// =========================================
+
+async function layThongTinDatCho(client, datChoId) {
+  const { rows } = await client.query(
+    `SELECT
+        dc.id,
+        dc.nguoi_dung_id,
+        dc.xe_id,
+        dc.cho_do_id,
+        dc.bat_dau,
+        dc.het_han,
+        dc.trang_thai,
+        dc.trang_thai_thanh_toan,
+        dc.qr_token,
+        dc.tao_luc,
+        x.bien_so,
+        cd.ma_cho,
+        b.ten AS ten_bai,
+        nd.ho_ten AS khach,
+        LEAST(
+          bg.gia_theo_gio *
+          CEIL(
+            EXTRACT(
+              EPOCH FROM (dc.het_han - dc.bat_dau)
+            ) / 3600
+          ),
+          bg.gia_toi_da_ngay
+        ) AS tong_tien
+     FROM dat_cho dc
+     JOIN xe x
+       ON x.id = dc.xe_id
+     JOIN cho_do cd
+       ON cd.id = dc.cho_do_id
+     JOIN bai_xe b
+       ON b.id = cd.bai_xe_id
+     JOIN nguoi_dung nd
+       ON nd.id = dc.nguoi_dung_id
+     LEFT JOIN bang_gia bg
+       ON bg.bai_xe_id = cd.bai_xe_id
+      AND bg.loai_xe = x.loai_xe
+     WHERE dc.id = $1`,
+    [datChoId],
+  );
+
+  return rows[0];
+}
+
+// =========================================
+// KIỂM TRA BẢNG GIÁ
 // =========================================
 
 async function kiemTraBangGia(
   client,
   baiXeId,
-  loaiXe
+  loaiXe,
 ) {
   const { rows } = await client.query(
-    `
-    SELECT id
-    FROM bang_gia
-    WHERE bai_xe_id = $1
-      AND loai_xe = $2
-      AND gia_theo_gio IS NOT NULL
-      AND gia_toi_da_ngay IS NOT NULL
-    ORDER BY id DESC
-    LIMIT 1
-    `,
-    [baiXeId, loaiXe]
-  );
-
-  if (rows.length === 0) {
-    throw new HttpError(
-      400,
-      'Bãi xe chưa có bảng giá hợp lệ'
-    );
-  }
-}
-
-// =========================================
-// 1. GET /api/dat-cho/gia
-// =========================================
-
-router.get(
-  '/gia',
-  boc(async (req, res) => {
-    const nguoiDungId = req.nguoiDung.id;
-
-    const baiXeId = batBuocSoNguyen(
-      req.query.bai_xe_id,
-      'bai_xe_id'
-    );
-
-    const xeId = batBuocSoNguyen(
-      req.query.xe_id,
-      'xe_id'
-    );
-
-    const { rows: dsXe } = await pool.query(
-      `
-      SELECT id, loai_xe
-      FROM xe
-      WHERE id = $1
-        AND nguoi_dung_id = $2
-      `,
-      [xeId, nguoiDungId]
-    );
-
-    if (dsXe.length === 0) {
-      throw new HttpError(
-        404,
-        'Không tìm thấy phương tiện'
-      );
-    }
-
-    const { rows: dsGia } = await pool.query(
-      `
-      SELECT
-        gia_theo_gio,
-        gia_toi_da_ngay
-      FROM bang_gia
+    `SELECT gia_theo_gio, gia_toi_da_ngay
+       FROM bang_gia
       WHERE bai_xe_id = $1
         AND loai_xe = $2
-      ORDER BY id DESC
-      LIMIT 1
-      `,
-      [baiXeId, dsXe[0].loai_xe]
+      LIMIT 1`,
+    [baiXeId, loaiXe],
+  );
+
+  const gia = rows[0];
+
+  if (!gia) {
+    throw new HttpError(
+      404,
+      'Bãi chưa có bảng giá cho loại xe này',
+    );
+  }
+
+  return gia;
+}
+
+router.use(xacThuc);
+
+// =========================================
+// GET /api/dat-cho/gia
+// Lấy bảng giá của một phương tiện
+// =========================================
+
+router.get('/gia', boc(async (req, res) => {
+  const xeId = batBuocSoNguyen(
+    req.query.xe_id,
+    'xe_id',
+  );
+
+  const baiXeId = batBuocSoNguyen(
+    req.query.bai_xe_id,
+    'bai_xe_id',
+  );
+
+  const { id, vai_tro: vaiTro } = req.nguoiDung;
+
+  const { rows: xeRows } = await query(
+    `SELECT id, nguoi_dung_id, loai_xe
+       FROM xe
+      WHERE id = $1`,
+    [xeId],
+  );
+
+  const xe = xeRows[0];
+
+  if (!xe) {
+    throw new HttpError(404, 'Không tìm thấy xe');
+  }
+
+  if (
+    vaiTro === 'khach_hang' &&
+    Number(xe.nguoi_dung_id) !== Number(id)
+  ) {
+    throw new HttpError(
+      403,
+      'Đây không phải xe của bạn',
+    );
+  }
+
+  const { rows: giaRows } = await query(
+    `SELECT gia_theo_gio, gia_toi_da_ngay
+       FROM bang_gia
+      WHERE bai_xe_id = $1
+        AND loai_xe = $2
+      LIMIT 1`,
+    [baiXeId, xe.loai_xe],
+  );
+
+  const gia = giaRows[0];
+
+  if (!gia) {
+    throw new HttpError(
+      404,
+      'Bãi chưa có bảng giá cho loại xe này',
+    );
+  }
+
+  res.json({
+    xe_id: xeId,
+    bai_xe_id: baiXeId,
+    loai_xe: xe.loai_xe,
+    gia_theo_gio: Number(gia.gia_theo_gio),
+    gia_toi_da_ngay: Number(gia.gia_toi_da_ngay),
+  });
+}));
+
+// =========================================
+// GET /api/dat-cho
+// Lấy danh sách đơn đặt chỗ
+// =========================================
+
+router.get('/', boc(async (req, res) => {
+  const { id, vai_tro: vaiTro } = req.nguoiDung;
+
+  const params = [];
+  const dieuKien = [];
+
+  if (vaiTro === 'khach_hang') {
+    params.push(id);
+
+    dieuKien.push(
+      `dc.nguoi_dung_id = $${params.length}`,
+    );
+  }
+
+  if (req.query.trang_thai) {
+    if (!TRANG_THAI.includes(req.query.trang_thai)) {
+      throw new HttpError(
+        400,
+        `trang_thai chỉ nhận: ${TRANG_THAI.join(', ')}`,
+      );
+    }
+
+    params.push(req.query.trang_thai);
+
+    dieuKien.push(
+      `dc.trang_thai = $${params.length}`,
+    );
+  }
+
+  const where = dieuKien.length
+    ? `WHERE ${dieuKien.join(' AND ')}`
+    : '';
+
+  const { rows } = await query(
+    `SELECT
+        dc.id,
+        dc.xe_id,
+        dc.cho_do_id,
+        dc.bat_dau,
+        dc.het_han,
+        dc.trang_thai,
+        dc.trang_thai_thanh_toan,
+        dc.qr_token,
+        dc.tao_luc,
+        x.bien_so,
+        cd.ma_cho,
+        b.ten AS ten_bai,
+        nd.ho_ten AS khach,
+        LEAST(
+          bg.gia_theo_gio *
+          CEIL(
+            EXTRACT(
+              EPOCH FROM (dc.het_han - dc.bat_dau)
+            ) / 3600
+          ),
+          bg.gia_toi_da_ngay
+        ) AS tong_tien
+     FROM dat_cho dc
+     JOIN xe x
+       ON x.id = dc.xe_id
+     JOIN cho_do cd
+       ON cd.id = dc.cho_do_id
+     JOIN bai_xe b
+       ON b.id = cd.bai_xe_id
+     JOIN nguoi_dung nd
+       ON nd.id = dc.nguoi_dung_id
+     LEFT JOIN bang_gia bg
+       ON bg.bai_xe_id = cd.bai_xe_id
+      AND bg.loai_xe = x.loai_xe
+     ${where}
+     ORDER BY dc.id DESC`,
+    params,
+  );
+
+  res.json(rows);
+}));
+
+// =========================================
+// POST /api/dat-cho
+// Đặt một phương tiện
+// =========================================
+
+router.post('/', boc(async (req, res) => {
+  const { id, vai_tro: vaiTro } = req.nguoiDung;
+
+  const xeId = batBuocSoNguyen(
+    req.body.xe_id,
+    'xe_id',
+  );
+
+  const choId = batBuocSoNguyen(
+    req.body.cho_do_id,
+    'cho_do_id',
+  );
+
+  const batDau = batBuocThoiGian(
+    req.body.bat_dau,
+    'bat_dau',
+  );
+
+  const hetHan = batBuocThoiGian(
+    req.body.het_han,
+    'het_han',
+  );
+
+  if (hetHan <= batDau) {
+    throw new HttpError(
+      400,
+      'het_han phải sau bat_dau',
+    );
+  }
+
+  const datCho = await giaoDich(async (client) => {
+    const { rows: xeRows } = await client.query(
+      `SELECT id, nguoi_dung_id, loai_xe
+         FROM xe
+        WHERE id = $1
+        FOR UPDATE`,
+      [xeId],
     );
 
-    if (dsGia.length === 0) {
+    const xe = xeRows[0];
+
+    if (!xe) {
       throw new HttpError(
         404,
-        'Bãi xe chưa có bảng giá cho loại xe này'
+        'Không tìm thấy xe',
       );
     }
-
-    const gia = dsGia[0];
 
     if (
-      gia.gia_theo_gio == null ||
-      gia.gia_toi_da_ngay == null
+      vaiTro === 'khach_hang' &&
+      Number(xe.nguoi_dung_id) !== Number(id)
     ) {
       throw new HttpError(
-        400,
-        'Bảng giá gửi xe chưa đầy đủ'
+        403,
+        'Đây không phải xe của bạn',
       );
     }
 
-    return res.json({
-      gia_theo_gio: Number(gia.gia_theo_gio),
-      gia_toi_da_ngay: Number(gia.gia_toi_da_ngay),
-    });
-  })
-);
-
-// =========================================
-// 2. GET /api/dat-cho
-// LỊCH SỬ ĐẶT CHỖ
-// =========================================
-
-router.get(
-  '/',
-  boc(async (req, res) => {
-    const nguoiDungId = req.nguoiDung.id;
-
-    const { rows } = await pool.query(
-      `
-      ${sqlDatCho}
-      WHERE d.nguoi_dung_id = $1
-      ORDER BY d.tao_luc DESC, d.id DESC
-      `,
-      [nguoiDungId]
-    );
-
-    return res.json(rows);
-  })
-);
-
-// =========================================
-// 3. POST /api/dat-cho/nhieu-xe
-// ĐẶT NHIỀU PHƯƠNG TIỆN CÙNG LÚC
-// =========================================
-
-router.post(
-  '/nhieu-xe',
-  boc(async (req, res) => {
-    const nguoiDungId = req.nguoiDung.id;
-
-    const baiXeId = batBuocSoNguyen(
-      req.body.bai_xe_id,
-      'bai_xe_id'
-    );
-
-    const xeIds = req.body.xe_ids;
-
-    if (!Array.isArray(xeIds) || xeIds.length === 0) {
-      throw new HttpError(
-        400,
-        'Vui lòng chọn ít nhất một phương tiện'
-      );
-    }
-
-    if (xeIds.length > 20) {
-      throw new HttpError(
-        400,
-        'Mỗi lần chỉ được đặt tối đa 20 phương tiện'
-      );
-    }
-
-    const danhSachXeId = xeIds.map(
-      (id) => batBuocSoNguyen(id, 'xe_id')
-    );
-
-    if (
-      new Set(danhSachXeId).size !==
-      danhSachXeId.length
-    ) {
-      throw new HttpError(
-        400,
-        'Danh sách phương tiện bị trùng'
-      );
-    }
-
-    // Sắp xếp để các transaction khóa xe
-    // theo cùng một thứ tự.
-    danhSachXeId.sort((a, b) => a - b);
-
-    const { batDau, hetHan } =
-      kiemTraThoiGian(req.body);
-
-    const client = await pool.connect();
-
-    try {
-      await client.query('BEGIN');
-
-      // Kiểm tra bãi xe
-      const { rows: dsBaiXe } = await client.query(
-        `
-        SELECT id
-        FROM bai_xe
+    const { rows: choRows } = await client.query(
+      `SELECT id, bai_xe_id, loai_xe, trang_thai
+         FROM cho_do
         WHERE id = $1
-        `,
-        [baiXeId]
+        FOR UPDATE`,
+      [choId],
+    );
+
+    const cho = choRows[0];
+
+    if (!cho) {
+      throw new HttpError(
+        404,
+        'Không tìm thấy chỗ đỗ',
       );
+    }
 
-      if (dsBaiXe.length === 0) {
-        throw new HttpError(
-          404,
-          'Không tìm thấy bãi xe'
-        );
-      }
-
-      // Khóa tất cả phương tiện của khách
-      const { rows: dsXe } = await client.query(
-        `
-        SELECT id, loai_xe
-        FROM xe
-        WHERE id = ANY($1::int[])
-          AND nguoi_dung_id = $2
-        ORDER BY id
-        FOR UPDATE
-        `,
-        [danhSachXeId, nguoiDungId]
+    if (cho.loai_xe !== xe.loai_xe) {
+      throw new HttpError(
+        400,
+        'Chỗ đỗ không phù hợp loại xe',
       );
+    }
 
-      if (dsXe.length !== danhSachXeId.length) {
-        throw new HttpError(
-          404,
-          'Có phương tiện không tồn tại hoặc không thuộc tài khoản của bạn'
-        );
-      }
-
-      // Kiểm tra tất cả xe đã có đơn
-      // đặt chỗ đang hoạt động hay chưa.
-      const { rows: donDangHoatDong } =
-        await client.query(
-          `
-          SELECT xe_id
-          FROM dat_cho
-          WHERE xe_id = ANY($1::int[])
-            AND trang_thai = 'da_dat'
-            AND het_han > NOW()
-          LIMIT 1
-          `,
-          [danhSachXeId]
-        );
-
-      if (donDangHoatDong.length > 0) {
-        throw new HttpError(
-          409,
-          'Có phương tiện đang có đơn đặt chỗ còn hiệu lực'
-        );
-      }
-
-      // Các xe trong cùng lần đặt có chung mã nhóm.
-      const nhomDatChoId = randomUUID();
-
-      const danhSachDonMoi = [];
-
-      // Duyệt từng loại xe theo thứ tự ổn định
-      // để giảm nguy cơ deadlock.
-      const xeTheoThuTu = [...dsXe].sort(
-        (a, b) =>
-          a.loai_xe.localeCompare(b.loai_xe) ||
-          a.id - b.id
+    if (cho.trang_thai !== 'trong') {
+      throw new HttpError(
+        409,
+        'Chỗ đỗ này không còn trống',
       );
+    }
 
-      for (const xe of xeTheoThuTu) {
-        // Kiểm tra bảng giá từng loại xe.
-        await kiemTraBangGia(
-          client,
-          baiXeId,
-          xe.loai_xe
-        );
+    // Kiểm tra bảng giá trước khi tạo đơn.
+    await kiemTraBangGia(
+      client,
+      cho.bai_xe_id,
+      xe.loai_xe,
+    );
 
-        // Tìm và khóa một chỗ trống phù hợp.
-        // SKIP LOCKED giúp tránh hai giao dịch
-        // lấy cùng một chỗ.
-        const { rows: dsCho } =
-          await client.query(
-            `
-            SELECT id, ma_cho
-            FROM cho_do
-            WHERE bai_xe_id = $1
-              AND loai_xe = $2
-              AND trang_thai = 'trong'
-            ORDER BY id
-            LIMIT 1
-            FOR UPDATE SKIP LOCKED
-            `,
-            [baiXeId, xe.loai_xe]
-          );
+    const { rows } = await client.query(
+      `INSERT INTO dat_cho (
+         nguoi_dung_id,
+         xe_id,
+         cho_do_id,
+         bat_dau,
+         het_han
+       )
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id`,
+      [
+        xe.nguoi_dung_id,
+        xeId,
+        choId,
+        batDau,
+        hetHan,
+      ],
+    );
 
-        if (dsCho.length === 0) {
-          throw new HttpError(
-            409,
-            'Bãi xe không đủ chỗ trống phù hợp cho tất cả phương tiện'
-          );
-        }
-
-        const choDo = dsCho[0];
-
-        // Tạo đơn cho từng phương tiện.
-        const { rows: donMoi } =
-          await client.query(
-            `
-            INSERT INTO dat_cho (
-              nguoi_dung_id,
-              xe_id,
-              cho_do_id,
-              bat_dau,
-              het_han,
-              trang_thai,
-              trang_thai_thanh_toan,
-              nhom_dat_cho_id
-            )
-            VALUES (
-              $1,
-              $2,
-              $3,
-              $4,
-              $5,
-              'da_dat',
-              'chua_thanh_toan',
-              $6
-            )
-            RETURNING id
-            `,
-            [
-              nguoiDungId,
-              xe.id,
-              choDo.id,
-              batDau,
-              hetHan,
-              nhomDatChoId,
-            ]
-          );
-
-        // Chuyển chỗ đỗ sang đã đặt.
-        await client.query(
-          `
-          UPDATE cho_do
+    await client.query(
+      `UPDATE cho_do
           SET trang_thai = 'da_dat'
-          WHERE id = $1
-          `,
-          [choDo.id]
-        );
-
-        danhSachDonMoi.push(donMoi[0].id);
-      }
-
-      // Lấy toàn bộ đơn đặt chỗ đầy đủ.
-      const { rows: ketQua } =
-        await client.query(
-          `
-          ${sqlDatCho}
-          WHERE d.id = ANY($1::int[])
-          ORDER BY d.id
-          `,
-          [danhSachDonMoi]
-        );
-
-      if (ketQua.length !== danhSachDonMoi.length) {
-        throw new HttpError(
-          500,
-          'Không thể lấy đầy đủ dữ liệu đặt chỗ'
-        );
-      }
-
-      await client.query('COMMIT');
-
-      // Trả về danh sách để Flutter đọc
-      // bằng hàm createMultipleBookings().
-      return res.status(201).json(ketQua);
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-  })
-);
-
-// =========================================
-// 4. POST /api/dat-cho
-// ĐẶT MỘT PHƯƠNG TIỆN - GIỮ API CŨ
-// =========================================
-
-router.post(
-  '/',
-  boc(async (req, res) => {
-    const nguoiDungId = req.nguoiDung.id;
-
-    const xeId = batBuocSoNguyen(
-      req.body.xe_id,
-      'xe_id'
+        WHERE id = $1`,
+      [choId],
     );
 
-    const choDoId = batBuocSoNguyen(
-      req.body.cho_do_id,
-      'cho_do_id'
+    return rows[0].id;
+  });
+
+  const ketQua = await layThongTinDatCho(
+    pool,
+    datCho,
+  );
+
+  res.status(201).json(ketQua);
+}));
+
+// =========================================
+// POST /api/dat-cho/nhieu-xe
+// Đặt nhiều phương tiện trong một transaction
+// =========================================
+
+router.post('/nhieu-xe', boc(async (req, res) => {
+  const { id, vai_tro: vaiTro } = req.nguoiDung;
+
+  const baiXeId = batBuocSoNguyen(
+    req.body.bai_xe_id,
+    'bai_xe_id',
+  );
+
+  const xeIds = req.body.xe_ids;
+
+  if (!Array.isArray(xeIds) || xeIds.length === 0) {
+    throw new HttpError(
+      400,
+      'Vui lòng chọn ít nhất một phương tiện',
+    );
+  }
+
+  if (
+    xeIds.some(
+      (xeId) =>
+        !Number.isInteger(Number(xeId)) ||
+        Number(xeId) <= 0,
+    )
+  ) {
+    throw new HttpError(
+      400,
+      'Danh sách xe không hợp lệ',
+    );
+  }
+
+  const danhSachXeIds = xeIds.map(Number);
+
+  if (
+    new Set(danhSachXeIds).size !==
+    danhSachXeIds.length
+  ) {
+    throw new HttpError(
+      400,
+      'Danh sách phương tiện bị trùng',
+    );
+  }
+
+  if (danhSachXeIds.length > 20) {
+    throw new HttpError(
+      400,
+      'Mỗi lần chỉ được đặt tối đa 20 xe',
+    );
+  }
+
+  const batDau = batBuocThoiGian(
+    req.body.bat_dau,
+    'bat_dau',
+  );
+
+  const hetHan = batBuocThoiGian(
+    req.body.het_han,
+    'het_han',
+  );
+
+  if (hetHan <= batDau) {
+    throw new HttpError(
+      400,
+      'het_han phải sau bat_dau',
+    );
+  }
+
+  const danhSachDatCho = await giaoDich(async (client) => {
+    // Kiểm tra bãi xe tồn tại.
+    const { rows: baiXeRows } = await client.query(
+      `SELECT id
+         FROM bai_xe
+        WHERE id = $1`,
+      [baiXeId],
     );
 
-    const { batDau, hetHan } =
-      kiemTraThoiGian(req.body);
-
-    const client = await pool.connect();
-
-    try {
-      await client.query('BEGIN');
-
-      // Khóa xe trước để tránh đặt trùng xe.
-      const { rows: dsXe } = await client.query(
-        `
-        SELECT id, loai_xe
-        FROM xe
-        WHERE id = $1
-          AND nguoi_dung_id = $2
-        FOR UPDATE
-        `,
-        [xeId, nguoiDungId]
+    if (!baiXeRows[0]) {
+      throw new HttpError(
+        404,
+        'Không tìm thấy bãi xe',
       );
-
-      if (dsXe.length === 0) {
-        throw new HttpError(
-          404,
-          'Không tìm thấy phương tiện của bạn'
-        );
-      }
-
-      // Kiểm tra xe đã có đơn đang hoạt động.
-      const { rows: donDangHoatDong } =
-        await client.query(
-          `
-          SELECT id
-          FROM dat_cho
-          WHERE xe_id = $1
-            AND trang_thai = 'da_dat'
-            AND het_han > NOW()
-          LIMIT 1
-          `,
-          [xeId]
-        );
-
-      if (donDangHoatDong.length > 0) {
-        throw new HttpError(
-          409,
-          'Xe này đang có đơn đặt chỗ còn hiệu lực'
-        );
-      }
-
-      // Khóa chỗ đỗ.
-      const { rows: dsCho } =
-        await client.query(
-          `
-          SELECT
-            id,
-            bai_xe_id,
-            ma_cho,
-            loai_xe,
-            trang_thai
-          FROM cho_do
-          WHERE id = $1
-          FOR UPDATE
-          `,
-          [choDoId]
-        );
-
-      if (dsCho.length === 0) {
-        throw new HttpError(
-          404,
-          'Không tìm thấy chỗ đỗ'
-        );
-      }
-
-      const choDo = dsCho[0];
-
-      if (choDo.loai_xe !== dsXe[0].loai_xe) {
-        throw new HttpError(
-          400,
-          'Loại phương tiện không phù hợp với chỗ đỗ'
-        );
-      }
-
-      if (choDo.trang_thai !== 'trong') {
-        throw new HttpError(
-          409,
-          'Chỗ đỗ này đã được đặt'
-        );
-      }
-
-      await kiemTraBangGia(
-        client,
-        choDo.bai_xe_id,
-        dsXe[0].loai_xe
-      );
-
-      const { rows: donMoi } =
-        await client.query(
-          `
-          INSERT INTO dat_cho (
-            nguoi_dung_id,
-            xe_id,
-            cho_do_id,
-            bat_dau,
-            het_han,
-            trang_thai,
-            trang_thai_thanh_toan
-          )
-          VALUES (
-            $1,
-            $2,
-            $3,
-            $4,
-            $5,
-            'da_dat',
-            'chua_thanh_toan'
-          )
-          RETURNING id
-          `,
-          [
-            nguoiDungId,
-            xeId,
-            choDoId,
-            batDau,
-            hetHan,
-          ]
-        );
-
-      await client.query(
-        `
-        UPDATE cho_do
-        SET trang_thai = 'da_dat'
-        WHERE id = $1
-        `,
-        [choDoId]
-      );
-
-      const { rows: ketQua } =
-        await client.query(
-          `
-          ${sqlDatCho}
-          WHERE d.id = $1
-          `,
-          [donMoi[0].id]
-        );
-
-      await client.query('COMMIT');
-
-      return res.status(201).json(ketQua[0]);
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
     }
-  })
-);
 
-// =========================================
-// 5. PATCH /api/dat-cho/:id/huy
-// HỦY MỘT ĐƠN ĐẶT CHỖ
-// =========================================
+    // Khóa tất cả xe theo thứ tự ID.
+    const { rows: xeRows } = await client.query(
+      `SELECT id, nguoi_dung_id, loai_xe
+         FROM xe
+        WHERE id = ANY($1::int[])
+        ORDER BY id
+        FOR UPDATE`,
+      [danhSachXeIds],
+    );
 
-router.patch(
-  '/:id/huy',
-  boc(async (req, res) => {
-    const nguoiDungId = req.nguoiDung.id;
+    if (xeRows.length !== danhSachXeIds.length) {
+      throw new HttpError(
+        404,
+        'Có phương tiện không tồn tại',
+      );
+    }
 
-    const datChoId = layId(req.params.id);
-
-    const client = await pool.connect();
-
-    try {
-      await client.query('BEGIN');
-
-      const { rows: dsDatCho } =
-        await client.query(
-          `
-          SELECT
-            id,
-            cho_do_id,
-            trang_thai,
-            trang_thai_thanh_toan
-          FROM dat_cho
-          WHERE id = $1
-            AND nguoi_dung_id = $2
-          FOR UPDATE
-          `,
-          [datChoId, nguoiDungId]
-        );
-
-      if (dsDatCho.length === 0) {
-        throw new HttpError(
-          404,
-          'Không tìm thấy đơn đặt chỗ của bạn'
-        );
-      }
-
-      const datCho = dsDatCho[0];
-
-      if (datCho.trang_thai === 'da_huy') {
-        throw new HttpError(
-          400,
-          'Đơn đặt chỗ này đã được hủy'
-        );
-      }
-
-      if (datCho.trang_thai !== 'da_dat') {
-        throw new HttpError(
-          400,
-          'Đơn đặt chỗ này không thể hủy'
-        );
-      }
-
+    // Kiểm tra quyền sở hữu.
+    for (const xe of xeRows) {
       if (
-        datCho.trang_thai_thanh_toan ===
-        'da_thanh_toan'
+        vaiTro === 'khach_hang' &&
+        Number(xe.nguoi_dung_id) !== Number(id)
       ) {
         throw new HttpError(
-          400,
-          'Đơn đã thanh toán, chưa hỗ trợ hủy và hoàn tiền'
+          403,
+          'Có phương tiện không thuộc tài khoản của bạn',
+        );
+      }
+    }
+
+    // Kiểm tra bảng giá của tất cả loại xe trước.
+    for (const xe of xeRows) {
+      await kiemTraBangGia(
+        client,
+        baiXeId,
+        xe.loai_xe,
+      );
+    }
+
+    const ketQua = [];
+
+    // Mỗi xe nhận một chỗ phù hợp loại xe.
+    for (const xe of xeRows) {
+      const { rows: choRows } = await client.query(
+        `SELECT id
+           FROM cho_do
+          WHERE bai_xe_id = $1
+            AND loai_xe = $2
+            AND trang_thai = 'trong'
+          ORDER BY id
+          LIMIT 1
+          FOR UPDATE SKIP LOCKED`,
+        [baiXeId, xe.loai_xe],
+      );
+
+      const cho = choRows[0];
+
+      if (!cho) {
+        throw new HttpError(
+          409,
+          `Bãi xe không còn chỗ trống phù hợp cho xe ${xe.id}`,
         );
       }
 
-      await client.query(
-        `
-        UPDATE dat_cho
-        SET trang_thai = 'da_huy'
-        WHERE id = $1
-        `,
-        [datChoId]
+      const { rows: datChoRows } = await client.query(
+        `INSERT INTO dat_cho (
+           nguoi_dung_id,
+           xe_id,
+           cho_do_id,
+           bat_dau,
+           het_han
+         )
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id`,
+        [
+          xe.nguoi_dung_id,
+          xe.id,
+          cho.id,
+          batDau,
+          hetHan,
+        ],
       );
 
       await client.query(
-        `
-        UPDATE cho_do
-        SET trang_thai = 'trong'
-        WHERE id = $1
-          AND trang_thai = 'da_dat'
-        `,
-        [datCho.cho_do_id]
+        `UPDATE cho_do
+            SET trang_thai = 'da_dat'
+          WHERE id = $1`,
+        [cho.id],
       );
 
-      const { rows: ketQua } =
-        await client.query(
-          `
-          ${sqlDatCho}
-          WHERE d.id = $1
-          `,
-          [datChoId]
-        );
-
-      await client.query('COMMIT');
-
-      return res.json(ketQua[0]);
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
+      ketQua.push(datChoRows[0].id);
     }
-  })
-);
+
+    return ketQua;
+  });
+
+  // Lấy đầy đủ thông tin và giá sau khi transaction thành công.
+  const danhSachKetQua = [];
+
+  for (const datChoId of danhSachDatCho) {
+    const thongTin = await layThongTinDatCho(
+      pool,
+      datChoId,
+    );
+
+    danhSachKetQua.push(thongTin);
+  }
+
+  res.status(201).json(danhSachKetQua);
+}));
 
 // =========================================
-// 6. PATCH /api/dat-cho/nhom/:id/thanh-toan
-// THANH TOÁN CHUNG NHIỀU PHƯƠNG TIỆN
+// PATCH /api/dat-cho/nhieu-xe/thanh-toan
+// Xác nhận thanh toán nhiều đơn
 // =========================================
 
 router.patch(
-  '/nhom/:id/thanh-toan',
+  '/nhieu-xe/thanh-toan',
   boc(async (req, res) => {
-    const nguoiDungId = req.nguoiDung.id;
-    const nhomId = req.params.id;
+    const { id, vai_tro: vaiTro } = req.nguoiDung;
 
-    const uuidRegex =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const bookingIds = req.body.booking_ids;
 
-    if (!uuidRegex.test(nhomId)) {
+    if (
+      !Array.isArray(bookingIds) ||
+      bookingIds.length === 0
+    ) {
       throw new HttpError(
         400,
-        'Mã nhóm đặt chỗ không hợp lệ'
+        'Danh sách đơn đặt chỗ không hợp lệ',
       );
     }
 
-    const client = await pool.connect();
+    if (
+      bookingIds.some(
+        (bookingId) =>
+          !Number.isInteger(Number(bookingId)) ||
+          Number(bookingId) <= 0,
+      )
+    ) {
+      throw new HttpError(
+        400,
+        'Mã đặt chỗ không hợp lệ',
+      );
+    }
 
-    try {
-      await client.query('BEGIN');
+    const ids = bookingIds.map(Number);
 
-      // Khóa toàn bộ đơn thuộc nhóm.
-      const { rows: danhSachDon } =
-        await client.query(
-          `
-          SELECT
-            id,
-            trang_thai,
-            trang_thai_thanh_toan
-          FROM dat_cho
-          WHERE nhom_dat_cho_id = $1
-            AND nguoi_dung_id = $2
+    if (new Set(ids).size !== ids.length) {
+      throw new HttpError(
+        400,
+        'Danh sách đơn đặt chỗ bị trùng',
+      );
+    }
+
+    const ketQua = await giaoDich(async (client) => {
+      const { rows } = await client.query(
+        `SELECT id, nguoi_dung_id, trang_thai
+           FROM dat_cho
+          WHERE id = ANY($1::int[])
           ORDER BY id
-          FOR UPDATE
-          `,
-          [nhomId, nguoiDungId]
-        );
+          FOR UPDATE`,
+        [ids],
+      );
 
-      if (danhSachDon.length === 0) {
+      if (rows.length !== ids.length) {
         throw new HttpError(
           404,
-          'Không tìm thấy nhóm đặt chỗ'
+          'Không tìm thấy đầy đủ các đơn đặt chỗ',
         );
       }
 
-      const daThanhToan =
-        danhSachDon.every(
-          (don) =>
-            don.trang_thai_thanh_toan ===
-            'da_thanh_toan'
-        );
-
-      // Cho phép gọi lại mà không thanh toán hai lần.
-      if (!daThanhToan) {
-        const hopLe =
-          danhSachDon.every(
-            (don) =>
-              don.trang_thai === 'da_dat' &&
-              don.trang_thai_thanh_toan ===
-                'chua_thanh_toan'
-          );
-
-        if (!hopLe) {
+      for (const dc of rows) {
+        if (
+          vaiTro === 'khach_hang' &&
+          Number(dc.nguoi_dung_id) !== Number(id)
+        ) {
           throw new HttpError(
-            409,
-            'Nhóm có đơn không hợp lệ, đã hủy hoặc đã thanh toán riêng'
+            403,
+            'Có đơn đặt chỗ không thuộc tài khoản của bạn',
           );
         }
 
-        await client.query(
-          `
-          UPDATE dat_cho
-          SET trang_thai_thanh_toan =
-            'da_thanh_toan'
-          WHERE nhom_dat_cho_id = $1
-            AND nguoi_dung_id = $2
-          `,
-          [nhomId, nguoiDungId]
+        if (dc.trang_thai !== 'da_dat') {
+          throw new HttpError(
+            409,
+            `Đơn đặt chỗ ${dc.id} không còn hiệu lực thanh toán`,
+          );
+        }
+      }
+
+      const { rows: updatedRows } = await client.query(
+        `UPDATE dat_cho
+            SET trang_thai_thanh_toan = 'da_thanh_toan'
+          WHERE id = ANY($1::int[])
+            AND trang_thai = 'da_dat'
+          RETURNING id`,
+        [ids],
+      );
+
+      if (updatedRows.length !== ids.length) {
+        throw new HttpError(
+          409,
+          'Không thể xác nhận toàn bộ đơn đặt chỗ',
         );
       }
 
-      const { rows: ketQua } =
-        await client.query(
-          `
-          ${sqlDatCho}
-          WHERE d.nhom_dat_cho_id = $1
-            AND d.nguoi_dung_id = $2
-          ORDER BY d.id
-          `,
-          [nhomId, nguoiDungId]
-        );
+      return updatedRows.map((row) => row.id);
+    });
 
-      await client.query('COMMIT');
+    const danhSachKetQua = [];
 
-      return res.json(ketQua);
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
+    for (const datChoId of ketQua) {
+      const thongTin = await layThongTinDatCho(
+        pool,
+        datChoId,
+      );
+
+      danhSachKetQua.push(thongTin);
     }
-  })
+
+    res.json(danhSachKetQua);
+  }),
 );
 
 // =========================================
-// 7. PATCH /api/dat-cho/:id/thanh-toan
-// THANH TOÁN MÔ PHỎNG MỘT ĐƠN
+// PATCH /api/dat-cho/:id/thanh-toan
+// Xác nhận thanh toán một đơn
 // =========================================
 
 router.patch(
   '/:id/thanh-toan',
   boc(async (req, res) => {
-    const nguoiDungId = req.nguoiDung.id;
+    const datChoId = layId(req);
 
-    const datChoId = layId(req.params.id);
+    const { id, vai_tro: vaiTro } = req.nguoiDung;
 
-    const { rows } = await pool.query(
-      `
-      UPDATE dat_cho
-      SET trang_thai_thanh_toan =
-        'da_thanh_toan'
-      WHERE id = $1
-        AND nguoi_dung_id = $2
-        AND trang_thai = 'da_dat'
-        AND trang_thai_thanh_toan =
-          'chua_thanh_toan'
-      RETURNING id
-      `,
-      [datChoId, nguoiDungId]
+    const { rows } = await query(
+      `UPDATE dat_cho
+          SET trang_thai_thanh_toan = 'da_thanh_toan'
+        WHERE id = $1
+          AND trang_thai = 'da_dat'
+          AND (
+            nguoi_dung_id = $2
+            OR $3 IN ('admin', 'nhan_vien')
+          )
+        RETURNING id`,
+      [datChoId, id, vaiTro],
     );
 
-    if (rows.length === 0) {
+    if (rows[0]) {
+      const ketQua = await layThongTinDatCho(
+        pool,
+        datChoId,
+      );
+
+      return res.json(ketQua);
+    }
+
+    const { rows: kiemTra } = await query(
+      `SELECT nguoi_dung_id, trang_thai
+         FROM dat_cho
+        WHERE id = $1`,
+      [datChoId],
+    );
+
+    const datCho = kiemTra[0];
+
+    if (!datCho) {
       throw new HttpError(
-        400,
-        'Đơn không hợp lệ hoặc đã được thanh toán'
+        404,
+        'Không tìm thấy đặt chỗ',
       );
     }
 
-    const { rows: ketQua } =
-      await pool.query(
-        `
-        ${sqlDatCho}
-        WHERE d.id = $1
-          AND d.nguoi_dung_id = $2
-        `,
-        [datChoId, nguoiDungId]
+    if (
+      vaiTro === 'khach_hang' &&
+      Number(datCho.nguoi_dung_id) !== Number(id)
+    ) {
+      throw new HttpError(
+        403,
+        'Đây không phải đặt chỗ của bạn',
       );
+    }
 
-    return res.json(ketQua[0]);
-  })
+    throw new HttpError(
+      409,
+      'Đặt chỗ này không còn hiệu lực thanh toán',
+    );
+  }),
 );
+
+// =========================================
+// PATCH /api/dat-cho/:id/huy
+// Hủy đặt chỗ và trả lại chỗ trống
+// =========================================
+
+router.patch('/:id/huy', boc(async (req, res) => {
+  const datChoId = layId(req);
+
+  const { id, vai_tro: vaiTro } = req.nguoiDung;
+
+  const ketQua = await giaoDich(async (client) => {
+    const { rows: dcRows } = await client.query(
+      `SELECT *
+         FROM dat_cho
+        WHERE id = $1
+        FOR UPDATE`,
+      [datChoId],
+    );
+
+    const dc = dcRows[0];
+
+    if (!dc) {
+      throw new HttpError(
+        404,
+        'Không tìm thấy đặt chỗ',
+      );
+    }
+
+    if (
+      vaiTro === 'khach_hang' &&
+      Number(dc.nguoi_dung_id) !== Number(id)
+    ) {
+      throw new HttpError(
+        403,
+        'Đây không phải đặt chỗ của bạn',
+      );
+    }
+
+    if (dc.trang_thai !== 'da_dat') {
+      throw new HttpError(
+        409,
+        'Đặt chỗ này không thể hủy nữa',
+      );
+    }
+
+    const { rows } = await client.query(
+      `UPDATE dat_cho
+          SET trang_thai = 'da_huy'
+        WHERE id = $1
+        RETURNING id,
+                  trang_thai,
+                  trang_thai_thanh_toan`,
+      [datChoId],
+    );
+
+    await client.query(
+      `UPDATE cho_do
+          SET trang_thai = 'trong'
+        WHERE id = $1
+          AND trang_thai = 'da_dat'`,
+      [dc.cho_do_id],
+    );
+
+    return rows[0];
+  });
+
+  res.json(ketQua);
+}));
 
 module.exports = router;

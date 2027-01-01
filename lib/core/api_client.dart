@@ -44,33 +44,55 @@ class ApiClient {
   // HTTP METHODS
   // =========================================
 
-  Future<dynamic> get(String path) {
-    return _send('GET', path);
+  Future<dynamic> get(
+    String path, {
+    Map<String, dynamic>? query,
+  }) {
+    return _send(
+      'GET',
+      path,
+      query: query,
+    );
   }
 
   Future<dynamic> post(
     String path,
     Map<String, dynamic> body,
   ) {
-    return _send('POST', path, body: body);
+    return _send(
+      'POST',
+      path,
+      body: body,
+    );
   }
 
   Future<dynamic> put(
     String path,
     Map<String, dynamic> body,
   ) {
-    return _send('PUT', path, body: body);
+    return _send(
+      'PUT',
+      path,
+      body: body,
+    );
   }
 
   Future<dynamic> patch(
     String path,
     Map<String, dynamic> body,
   ) {
-    return _send('PATCH', path, body: body);
+    return _send(
+      'PATCH',
+      path,
+      body: body,
+    );
   }
 
   Future<dynamic> delete(String path) {
-    return _send('DELETE', path);
+    return _send(
+      'DELETE',
+      path,
+    );
   }
 
   // =========================================
@@ -81,14 +103,36 @@ class ApiClient {
     String method,
     String path, {
     Map<String, dynamic>? body,
+    Map<String, dynamic>? query,
   }) async {
-    final uri = Uri.parse(
+    final baseUri = Uri.parse(
       '${AppConfig.baseUrl}$path',
     );
 
+    final uri = query == null || query.isEmpty
+        ? baseUri
+        : baseUri.replace(
+            queryParameters: {
+              ...baseUri.queryParameters,
+              ...query.map(
+                (key, value) => MapEntry(
+                  key,
+                  value.toString(),
+                ),
+              ),
+            },
+          );
+
+    // DEBUG: In phương thức và URL thực tế.
+    // Không in JWT Token.
+    assert(() {
+      // ignore: avoid_print
+      print('[$method] API URL: $uri');
+      return true;
+    }());
+
     final isAuthRequest = _isAuthRequest(path);
 
-    // Không gửi token cũ khi đăng nhập hoặc đăng ký.
     final token = isAuthRequest
         ? null
         : await TokenStorage.read();
@@ -171,6 +215,15 @@ class ApiClient {
         'Hãy kiểm tra kết nối mạng.',
       );
     }
+
+    // DEBUG: In mã phản hồi HTTP.
+    assert(() {
+      // ignore: avoid_print
+      print(
+        '[$method] HTTP ${response.statusCode}',
+      );
+      return true;
+    }());
 
     // =========================================
     // DECODE JSON
@@ -302,7 +355,9 @@ class ApiClient {
   // DEFAULT ERROR MESSAGE
   // =========================================
 
-  String _defaultErrorMessage(int statusCode) {
+  String _defaultErrorMessage(
+    int statusCode,
+  ) {
     switch (statusCode) {
       case 400:
         return 'Dữ liệu gửi lên không hợp lệ.';

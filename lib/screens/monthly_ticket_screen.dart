@@ -7,10 +7,10 @@ import '../services/parking_service.dart';
 class MonthlyTicketScreen extends StatefulWidget {
   const MonthlyTicketScreen({
     super.key,
-    required this.lot,
+    this.lot,
   });
 
-  final ParkingLot lot;
+  final ParkingLot? lot;
 
   @override
   State<MonthlyTicketScreen> createState() =>
@@ -21,250 +21,190 @@ class _MonthlyTicketScreenState
     extends State<MonthlyTicketScreen> {
   final ParkingService _service = ParkingService();
 
-  List<Vehicle> _vehicles = [];
+  bool _loading = true;
+  bool _submitting = false;
+  bool _loadingPrice = false;
+
+  String? _error;
+  String? _priceError;
+
   List<Map<String, dynamic>> _tickets = [];
+  List<Vehicle> _vehicles = [];
+  List<ParkingLot> _lots = [];
 
   int? _selectedVehicleId;
-  int? _renewingTicketId;
-
+  int? _selectedLotId;
   int _months = 1;
 
-  bool _loadingVehicles = true;
-  bool _loadingTickets = true;
-  bool _registering = false;
+  num? _monthlyPrice;
+  int _priceRequest = 0;
 
-  String? _vehicleError;
-  String? _ticketError;
-
-  DateTime get _startDate {
-    final now = DateTime.now();
-    return DateTime(now.year, now.month, now.day);
-  }
-
-  DateTime get _endDate =>
-      _addMonths(_startDate, _months);
-
-  DateTime _addMonths(DateTime date, int months) {
-    final firstDay = DateTime(
-      date.year,
-      date.month + months,
-      1,
-    );
-
-    final lastDay = DateTime(
-      firstDay.year,
-      firstDay.month + 1,
-      0,
-    ).day;
-
-    final day = date.day > lastDay
-        ? lastDay
-        : date.day;
-
-    return DateTime(
-      firstDay.year,
-      firstDay.month,
-      day,
-    );
-  }
+  num? get _totalPrice =>
+      _monthlyPrice == null
+          ? null
+          : _monthlyPrice! * _months;
 
   @override
   void initState() {
     super.initState();
 
-    _loadVehicles();
-    _loadTickets();
+    _selectedLotId = widget.lot?.id;
+
+    _loadData();
   }
 
   // =========================================
-  // TẢI DANH SÁCH XE
+  // TẢI DỮ LIỆU
   // =========================================
 
-  Future<void> _loadVehicles() async {
-    if (mounted) {
-      setState(() {
-        _loadingVehicles = true;
-        _vehicleError = null;
-      });
-    }
-
-    try {
-      final vehicles =
-          await _service.getVehicles();
-
-      if (!mounted) return;
-
-      setState(() {
-        _vehicles = vehicles;
-
-        final selectedStillExists =
-            vehicles.any(
-              (v) => v.id == _selectedVehicleId,
-            );
-
-        if (!selectedStillExists) {
-          _selectedVehicleId = vehicles.isEmpty
-              ? null
-              : vehicles.first.id;
-        }
-
-        _loadingVehicles = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-
-      setState(() {
-        _vehicleError = _errorMessage(e);
-        _loadingVehicles = false;
-      });
-    }
-  }
-
-  // =========================================
-  // TẢI DANH SÁCH VÉ THÁNG
-  // =========================================
-
-  Future<void> _loadTickets() async {
-    if (mounted) {
-      setState(() {
-        _loadingTickets = true;
-        _ticketError = null;
-      });
-    }
+  Future<void> _loadData() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
 
     try {
       final tickets =
           await _service.getMonthlyTickets();
 
+      final vehicles =
+          await _service.getVehicles();
+
+      final lots =
+          await _service.getLots();
+
       if (!mounted) return;
 
       setState(() {
-        _tickets = tickets
-            .where((ticket) {
-              final lotId =
-                  ticket['bai_xe_id'];
+        _tickets = tickets;
+        _vehicles = vehicles;
+        _lots = lots;
 
-              if (lotId != null) {
-                return lotId.toString() ==
-                    widget.lot.id.toString();
-              }
+        if (!_vehicles.any(
+          (vehicle) =>
+              vehicle.id == _selectedVehicleId,
+        )) {
+          _selectedVehicleId = null;
+        }
 
-              return ticket['ten_bai'] ==
-                  widget.lot.name;
-            })
-            .map(
-              (ticket) =>
-                  Map<String, dynamic>.from(
-                    ticket,
-                  ),
-            )
-            .toList();
+        if (!_lots.any(
+          (lot) => lot.id == _selectedLotId,
+        )) {
+          _selectedLotId = null;
+        }
 
-        _loadingTickets = false;
+        _loading = false;
       });
+
+      await _loadPrice();
     } catch (e) {
       if (!mounted) return;
 
       setState(() {
-        _ticketError = _errorMessage(e);
-        _loadingTickets = false;
+        _error = _message(e);
+        _loading = false;
       });
     }
   }
 
-  // =========================================
-  // XỬ LÝ NGÀY VÀ TRẠNG THÁI
-  // =========================================
+  String _message(Object e) {
+    return e
+        .toString()
+        .replaceFirst('Exception: ', '');
+  }
 
-  DateTime? _parseDate(dynamic value) {
+  int? _asInt(dynamic value) {
     if (value == null) return null;
 
-    final parsed =
-        DateTime.tryParse(value.toString());
-
-    if (parsed == null) return null;
-
-    return DateTime(
-      parsed.year,
-      parsed.month,
-      parsed.day,
-    );
+    return int.tryParse(value.toString());
   }
 
-  String _formatDate(DateTime date) {
-    return '${date.day.toString().padLeft(2, '0')}/'
-        '${date.month.toString().padLeft(2, '0')}/'
-        '${date.year}';
+  num? _asNum(dynamic value) {
+    if (value == null) return null;
+
+    return num.tryParse(value.toString());
   }
 
-  String _formatApiDate(dynamic value) {
-    final date = _parseDate(value);
+  // =========================================
+  // ĐỊNH DẠNG TIỀN
+  // =========================================
 
-    return date == null
-        ? 'Chưa xác định'
-        : _formatDate(date);
-  }
+  String _money(dynamic value) {
+    final number = _asNum(value);
 
-  int? _remainingDays(
-    Map<String, dynamic> ticket,
-  ) {
-    final endDate =
-        _parseDate(ticket['ngay_het_han']);
-
-    if (endDate == null) return null;
-
-    return endDate
-        .difference(_startDate)
-        .inDays;
-  }
-
-  bool _isExpired(
-    Map<String, dynamic> ticket,
-  ) {
-    final days = _remainingDays(ticket);
-
-    return ticket['trang_thai'] ==
-            'het_han' ||
-        (days != null && days <= 0);
-  }
-
-  String _statusLabel(String status) {
-    switch (status) {
-      case 'hieu_luc':
-        return 'Còn hiệu lực';
-      case 'het_han':
-        return 'Đã hết hạn';
-      case 'da_huy':
-        return 'Đã hủy';
-      default:
-        return status;
+    if (number == null || !number.isFinite) {
+      return '---';
     }
+
+    final digits = number.toInt().toString();
+    final result = StringBuffer();
+
+    for (var i = 0; i < digits.length; i++) {
+      result.write(digits[i]);
+
+      final remaining =
+          digits.length - i - 1;
+
+      if (remaining > 0 &&
+          remaining % 3 == 0) {
+        result.write('.');
+      }
+    }
+
+    return '${result.toString()} đ';
   }
 
-  String _errorMessage(Object error) {
-    return error
-        .toString()
-        .replaceFirst('Exception: ', '')
-        .replaceFirst('ApiException: ', '');
-  }
+  // =========================================
+  // LẤY GIÁ VÉ THÁNG
+  // =========================================
 
-  void _showMessage(
-    String message, {
-    bool isError = false,
-  }) {
-    final messenger =
-        ScaffoldMessenger.of(context);
+  Future<void> _loadPrice() async {
+    final vehicleId = _selectedVehicleId;
+    final lotId = _selectedLotId;
 
-    messenger.hideCurrentSnackBar();
+    final request = ++_priceRequest;
 
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError
-            ? Colors.red.shade700
-            : Colors.green.shade700,
-      ),
-    );
+    setState(() {
+      _monthlyPrice = null;
+      _priceError = null;
+
+      _loadingPrice =
+          vehicleId != null &&
+          lotId != null;
+    });
+
+    if (vehicleId == null || lotId == null) {
+      return;
+    }
+
+    try {
+      final price =
+          await _service.getMonthlyTicketPrice(
+        vehicleId: vehicleId,
+        lotId: lotId,
+      );
+
+      if (!mounted ||
+          request != _priceRequest) {
+        return;
+      }
+
+      setState(() {
+        _monthlyPrice = price;
+        _loadingPrice = false;
+      });
+    } catch (e) {
+      if (!mounted ||
+          request != _priceRequest) {
+        return;
+      }
+
+      setState(() {
+        _monthlyPrice = null;
+        _priceError = _message(e);
+        _loadingPrice = false;
+      });
+    }
   }
 
   // =========================================
@@ -272,79 +212,142 @@ class _MonthlyTicketScreenState
   // =========================================
 
   Future<void> _register() async {
-    if (_registering) return;
+    if (_submitting || _loadingPrice) return;
 
-    if (_selectedVehicleId == null) {
-      _showMessage(
-        'Vui lòng chọn phương tiện.',
-        isError: true,
-      );
+    final vehicleId = _selectedVehicleId;
+    final lotId = _selectedLotId;
 
+    if (vehicleId == null) {
+      _showMessage('Vui lòng chọn xe');
       return;
     }
 
-    setState(() {
-      _registering = true;
-    });
+    if (lotId == null) {
+      _showMessage('Vui lòng chọn bãi xe');
+      return;
+    }
+
+    if (_monthlyPrice == null) {
+      _showMessage('Chưa lấy được giá vé tháng');
+      return;
+    }
+
+    setState(() => _submitting = true);
 
     try {
-      await _service.createMonthlyTicket(
-        vehicleId: _selectedVehicleId!,
-        lotId: widget.lot.id,
+      final result =
+          await _service.createMonthlyTicket(
+        vehicleId: vehicleId,
+        lotId: lotId,
         months: _months,
-        paymentMethod: 'tien_mat',
       );
 
       if (!mounted) return;
 
-      _showMessage(
-        'Đăng ký vé tháng thành công!',
-      );
+      await _loadData();
 
-      await _loadTickets();
+      if (!mounted) return;
+
+      _showResult(
+        'Đăng ký vé tháng thành công',
+        result,
+      );
     } catch (e) {
       if (!mounted) return;
 
-      _showMessage(
-        _errorMessage(e),
-        isError: true,
-      );
+      _showMessage(_message(e));
     } finally {
       if (mounted) {
-        setState(() {
-          _registering = false;
-        });
+        setState(() => _submitting = false);
       }
     }
   }
 
   // =========================================
-  // HỘP THOẠI GIA HẠN
+  // GIA HẠN VÉ THÁNG
   // =========================================
 
-  Future<void> _showRenewDialog(
+  Future<void> _renew(
     Map<String, dynamic> ticket,
   ) async {
-    final ticketId = int.tryParse(
-      ticket['id'].toString(),
-    );
+    if (_submitting) return;
 
-    if (ticketId == null) {
-      _showMessage(
-        'Không xác định được mã vé.',
-        isError: true,
-      );
+    final id = _asInt(ticket['id']);
 
+    if (id == null) {
+      _showMessage('Mã vé không hợp lệ');
       return;
     }
 
-    int selectedMonths = 1;
+    int months = 1;
+    num? price;
+    String? error;
 
-    final result = await showDialog<int>(
+    bool loading = true;
+    bool sending = false;
+    bool priceRequested = false;
+
+    await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (dialogContext) {
         return StatefulBuilder(
-          builder: (context, setDialogState) {
+          builder: (context, update) {
+            Future<void> loadPrice() async {
+              final vehicleId =
+                  _asInt(ticket['xe_id']);
+
+              final lotId =
+                  _asInt(ticket['bai_xe_id']);
+
+              if (vehicleId == null ||
+                  lotId == null) {
+                if (!dialogContext.mounted) {
+                  return;
+                }
+
+                update(() {
+                  loading = false;
+                  error =
+                      'Thiếu thông tin xe hoặc bãi';
+                });
+
+                return;
+              }
+
+              try {
+                final result = await _service
+                    .getMonthlyTicketPrice(
+                  vehicleId: vehicleId,
+                  lotId: lotId,
+                );
+
+                if (!dialogContext.mounted) {
+                  return;
+                }
+
+                update(() {
+                  price = result;
+                  loading = false;
+                });
+              } catch (e) {
+                if (!dialogContext.mounted) {
+                  return;
+                }
+
+                update(() {
+                  error = _message(e);
+                  loading = false;
+                });
+              }
+            }
+
+            if (!priceRequested) {
+              priceRequested = true;
+
+              Future.microtask(loadPrice);
+            }
+
             return AlertDialog(
               title: const Text(
                 'Gia hạn vé tháng',
@@ -354,93 +357,131 @@ class _MonthlyTicketScreenState
                 crossAxisAlignment:
                     CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Biển số: ${ticket['bien_so'] ?? 'Không xác định'}',
-                  ),
-
-                  const SizedBox(height: 8),
-
-                  Text(
-                    'Hết hạn: ${_formatApiDate(ticket['ngay_het_han'])}',
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  const Text(
-                    'Chọn số tháng gia hạn',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
+                  DropdownButtonFormField<int>(
+                    initialValue: months,
+                    decoration:
+                        const InputDecoration(
+                      labelText:
+                          'Số tháng gia hạn',
                     ),
+                    items: List.generate(
+                      12,
+                      (index) {
+                        final value = index + 1;
+
+                        return DropdownMenuItem<int>(
+                          value: value,
+                          child: Text('$value tháng'),
+                        );
+                      },
+                    ),
+                    onChanged: sending
+                        ? null
+                        : (value) {
+                            if (value == null) return;
+
+                            update(
+                              () => months = value,
+                            );
+                          },
                   ),
 
-                  Row(
-                    children: [
-                      IconButton(
-                        onPressed: selectedMonths > 1
-                            ? () {
-                                setDialogState(() {
-                                  selectedMonths--;
-                                });
-                              }
-                            : null,
-                        icon: const Icon(
-                          Icons.remove_circle_outline,
-                        ),
+                  const SizedBox(height: 16),
+
+                  if (loading)
+                    const Center(
+                      child:
+                          CircularProgressIndicator(),
+                    )
+                  else if (error != null)
+                    Text(
+                      error!,
+                      style: const TextStyle(
+                        color: Colors.red,
                       ),
-
-                      Expanded(
-                        child: Text(
-                          '$selectedMonths tháng',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleLarge,
-                        ),
+                    )
+                  else if (price != null) ...[
+                    Text(
+                      'Đơn giá: '
+                      '${_money(price)}/tháng',
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Tổng tiền: '
+                      '${_money(price! * months)}',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.green,
                       ),
-
-                      IconButton(
-                        onPressed: selectedMonths < 12
-                            ? () {
-                                setDialogState(() {
-                                  selectedMonths++;
-                                });
-                              }
-                            : null,
-                        icon: const Icon(
-                          Icons.add_circle_outline,
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  const Text(
-                    'Thanh toán bằng tiền mặt tại bãi xe.',
-                  ),
+                    ),
+                  ],
                 ],
               ),
-
               actions: [
                 TextButton(
-                  onPressed: () {
-                    Navigator.pop(
-                      dialogContext,
-                    );
-                  },
-                  child: const Text('Hủy'),
+                  onPressed: sending
+                      ? null
+                      : () => Navigator.pop(
+                            dialogContext,
+                          ),
+                  child: const Text('Đóng'),
                 ),
+                ElevatedButton(
+                  onPressed: loading ||
+                          error != null ||
+                          price == null ||
+                          sending
+                      ? null
+                      : () async {
+                          if (sending) return;
 
-                FilledButton(
-                  onPressed: () {
-                    Navigator.pop(
-                      dialogContext,
-                      selectedMonths,
-                    );
-                  },
-                  child: const Text(
-                    'Xác nhận',
-                  ),
+                          update(() => sending = true);
+
+                          try {
+                            final result =
+                                await _service
+                                    .renewMonthlyTicket(
+                              ticketId: id,
+                              months: months,
+                            );
+
+                            if (!dialogContext.mounted) {
+                              return;
+                            }
+
+                            Navigator.pop(
+                              dialogContext,
+                            );
+
+                            await _loadData();
+
+                            if (!mounted) return;
+
+                            _showResult(
+                              'Gia hạn thành công',
+                              result,
+                            );
+                          } catch (e) {
+                            if (!dialogContext.mounted) {
+                              return;
+                            }
+
+                            update(() => sending = false);
+
+                            _showMessage(_message(e));
+                          }
+                        },
+                  child: sending
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child:
+                              CircularProgressIndicator(
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : const Text('Gia hạn'),
                 ),
               ],
             );
@@ -448,482 +489,408 @@ class _MonthlyTicketScreenState
         );
       },
     );
-
-    if (result != null && mounted) {
-      await _renewTicket(
-        ticketId,
-        result,
-      );
-    }
   }
 
   // =========================================
-  // GỌI API GIA HẠN
+  // HỦY VÉ THÁNG
   // =========================================
 
-  Future<void> _renewTicket(
-    int ticketId,
-    int months,
+  Future<void> _cancel(
+    Map<String, dynamic> ticket,
   ) async {
-    if (_renewingTicketId != null) {
+    if (_submitting) return;
+
+    final id = _asInt(ticket['id']);
+
+    if (id == null) {
+      _showMessage('Mã vé không hợp lệ');
       return;
     }
 
-    setState(() {
-      _renewingTicketId = ticketId;
-    });
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hủy vé tháng'),
+        content: const Text(
+          'Bạn có chắc chắn muốn hủy '
+          'vé tháng này không?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(context, false),
+            child: const Text('Không'),
+          ),
+          ElevatedButton(
+            onPressed: () =>
+                Navigator.pop(context, true),
+            child: const Text('Hủy vé'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true ||
+        !mounted ||
+        _submitting) {
+      return;
+    }
+
+    setState(() => _submitting = true);
 
     try {
-      await _service.renewMonthlyTicket(
-        ticketId: ticketId,
-        months: months,
-        paymentMethod: 'tien_mat',
+      await _service.cancelMonthlyTicket(
+        ticketId: id,
       );
 
       if (!mounted) return;
 
-      _showMessage(
-        'Gia hạn vé tháng thành công!',
-      );
+      await _loadData();
 
-      await _loadTickets();
+      if (!mounted) return;
+
+      _showMessage('Hủy vé tháng thành công');
     } catch (e) {
       if (!mounted) return;
 
-      _showMessage(
-        _errorMessage(e),
-        isError: true,
-      );
+      _showMessage(_message(e));
     } finally {
       if (mounted) {
-        setState(() {
-          _renewingTicketId = null;
-        });
+        setState(() => _submitting = false);
       }
     }
   }
 
   // =========================================
-  // DÒNG THÔNG TIN VÉ
+  // HIỂN THỊ KẾT QUẢ
   // =========================================
 
-  Widget _ticketRow(
-    String label,
-    String value,
+  void _showResult(
+    String title,
+    Map<String, dynamic> result,
   ) {
-    return Padding(
-      padding: const EdgeInsets.only(
-        bottom: 10,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(label),
-          ),
+    final raw = result['ve'] ?? result;
 
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
+    final ve = raw is Map
+        ? Map<String, dynamic>.from(raw)
+        : result;
+
+    final total =
+        ve['tong_tien'] ?? ve['gia'];
+
+    final months = ve['so_thang'];
+
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment:
+              CrossAxisAlignment.start,
+          children: [
+            if (months != null)
+              Text('Thời hạn: $months tháng'),
+
+            const SizedBox(height: 8),
+
+            Text(
+              'Tổng tiền: ${_money(total)}',
               style: const TextStyle(
+                fontSize: 20,
                 fontWeight: FontWeight.bold,
+                color: Colors.green,
               ),
             ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(context),
+            child: const Text('Đóng'),
           ),
         ],
       ),
     );
   }
 
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+  }
+
+  String _vehicleName(Vehicle vehicle) {
+    return vehicle.plate;
+  }
+
+  String _lotName(ParkingLot lot) {
+    return lot.name;
+  }
+
   // =========================================
-  // THẺ VÉ THÁNG
+  // FORM ĐĂNG KÝ
   // =========================================
 
-  Widget _buildTicketCard(
-    Map<String, dynamic> ticket,
-    ColorScheme cs,
-  ) {
-    final ticketId = int.tryParse(
-      ticket['id'].toString(),
-    );
-
-    final days = _remainingDays(ticket);
-
-    final status =
-        ticket['trang_thai']?.toString() ??
-        '';
-
-    final cancelled = status == 'da_huy';
-
-    final expired = !cancelled &&
-        _isExpired(ticket);
-
-    final warning = !cancelled &&
-        !expired &&
-        days != null &&
-        days <= 7;
-
-    final statusColor = cancelled
-        ? Colors.grey
-        : expired
-        ? cs.error
-        : Colors.green.shade700;
-
-    final statusText = cancelled
-        ? 'Đã hủy'
-        : expired
-        ? 'Đã hết hạn'
-        : _statusLabel(status);
-
-    final renewing =
-        _renewingTicketId == ticketId;
-
-    final price = double.tryParse(
-      ticket['gia']?.toString() ?? '',
-    );
-
-    final priceText = price == null
-        ? 'Chưa xác định'
-        : '${price.toStringAsFixed(0)} VNĐ';
-
+  Widget _buildRegistration() {
     return Card(
-      margin: const EdgeInsets.only(
-        bottom: 16,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment:
               CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.confirmation_number_outlined,
-                  color: cs.primary,
-                  size: 30,
-                ),
+            const Text(
+              'Đăng ký vé tháng',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
 
-                const SizedBox(width: 12),
+            const SizedBox(height: 16),
 
-                Expanded(
+            // CHỌN XE
+            DropdownButtonFormField<int>(
+              key: ValueKey(
+                'vehicle_$_selectedVehicleId',
+              ),
+              initialValue: _selectedVehicleId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Chọn xe',
+                border: OutlineInputBorder(),
+              ),
+              items: _vehicles.map((vehicle) {
+                return DropdownMenuItem<int>(
+                  value: vehicle.id,
                   child: Text(
-                    'Vé tháng #${ticket['id'] ?? '---'}',
-                    style: const TextStyle(
-                      fontSize: 18,
+                    _vehicleName(vehicle),
+                  ),
+                );
+              }).toList(),
+              onChanged: _submitting
+                  ? null
+                  : (value) {
+                      setState(() {
+                        _selectedVehicleId = value;
+                      });
+
+                      _loadPrice();
+                    },
+            ),
+
+            const SizedBox(height: 12),
+
+            // CHỌN BÃI XE
+            DropdownButtonFormField<int>(
+              key: ValueKey(
+                'lot_$_selectedLotId',
+              ),
+              initialValue: _selectedLotId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Chọn bãi xe',
+                border: OutlineInputBorder(),
+              ),
+              items: _lots.map((lot) {
+                return DropdownMenuItem<int>(
+                  value: lot.id,
+                  child: Text(
+                    _lotName(lot),
+                  ),
+                );
+              }).toList(),
+              onChanged: _submitting
+                  ? null
+                  : (value) {
+                      setState(() {
+                        _selectedLotId = value;
+                      });
+
+                      _loadPrice();
+                    },
+            ),
+
+            const SizedBox(height: 12),
+
+            // CHỌN THỜI HẠN
+            DropdownButtonFormField<int>(
+              key: ValueKey(
+                'months_$_months',
+              ),
+              initialValue: _months,
+              decoration: const InputDecoration(
+                labelText: 'Thời hạn vé',
+                border: OutlineInputBorder(),
+              ),
+              items: List.generate(
+                12,
+                (index) {
+                  final value = index + 1;
+
+                  return DropdownMenuItem<int>(
+                    value: value,
+                    child: Text('$value tháng'),
+                  );
+                },
+              ),
+              onChanged: _submitting
+                  ? null
+                  : (value) {
+                      if (value == null) return;
+
+                      setState(() {
+                        _months = value;
+                      });
+                    },
+            ),
+
+            const SizedBox(height: 16),
+
+            // TỔNG TIỀN
+            if (_loadingPrice)
+              const Center(
+                child: CircularProgressIndicator(),
+              )
+            else if (_priceError != null)
+              Text(
+                _priceError!,
+                style: const TextStyle(
+                  color: Colors.red,
+                ),
+              )
+            else if (_monthlyPrice != null) ...[
+              Row(
+                children: [
+                  const Text('Đơn giá:'),
+                  const Spacer(),
+                  Text(
+                    '${_money(_monthlyPrice)}/tháng',
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 8),
+
+              Row(
+                children: [
+                  const Text(
+                    'Tổng tiền:',
+                    style: TextStyle(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                ),
-
-                Flexible(
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                    decoration: BoxDecoration(
-                      color: statusColor
-                          .withValues(alpha: 0.12),
-                      borderRadius:
-                          BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      statusText,
-                      style: TextStyle(
-                        color: statusColor,
-                        fontWeight: FontWeight.bold,
-                      ),
+                  const Spacer(),
+                  Text(
+                    _money(_totalPrice),
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.green,
                     ),
                   ),
-                ),
-              ],
-            ),
-
-            const Divider(height: 32),
-
-            _ticketRow(
-              'Biển số xe',
-              '${ticket['bien_so'] ?? 'Chưa xác định'}',
-            ),
-
-            _ticketRow(
-              'Bãi xe',
-              '${ticket['ten_bai'] ?? widget.lot.name}',
-            ),
-
-            _ticketRow(
-              'Ngày bắt đầu',
-              _formatApiDate(
-                ticket['ngay_bat_dau'],
+                ],
               ),
-            ),
-
-            _ticketRow(
-              'Ngày hết hạn',
-              _formatApiDate(
-                ticket['ngay_het_han'],
-              ),
-            ),
-
-            _ticketRow(
-              'Thời gian còn lại',
-              days == null
-                  ? 'Chưa xác định'
-                  : days <= 0
-                  ? '0 ngày'
-                  : '$days ngày',
-            ),
-
-            _ticketRow(
-              'Giá vé',
-              priceText,
-            ),
-
-            if (warning || expired) ...[
-              const SizedBox(height: 8),
-
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: expired
-                      ? cs.errorContainer
-                      : Colors.orange.withValues(
-                          alpha: 0.12,
-                        ),
-                  borderRadius:
-                      BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.warning_amber_rounded,
-                      color: expired
-                          ? cs.error
-                          : Colors.orange.shade800,
-                    ),
-
-                    const SizedBox(width: 10),
-
-                    Expanded(
-                      child: Text(
-                        expired
-                            ? 'Vé tháng đã hết hạn. Vui lòng gia hạn để tiếp tục sử dụng.'
-                            : 'Vé tháng chỉ còn $days ngày. Hãy gia hạn sớm!',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-
-            if (!cancelled) ...[
-              const SizedBox(height: 16),
-
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: _renewingTicketId != null
-                      ? null
-                      : () => _showRenewDialog(
-                          ticket,
-                        ),
-                  icon: renewing
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child:
-                              CircularProgressIndicator(
-                                strokeWidth: 2,
-                              ),
-                        )
-                      : const Icon(
-                          Icons.autorenew,
-                        ),
-                  label: Text(
-                    renewing
-                        ? 'Đang gia hạn...'
-                        : 'Gia hạn vé tháng',
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  // =========================================
-  // DANH SÁCH VÉ THÁNG
-  // =========================================
-
-  Widget _buildTicketList(ColorScheme cs) {
-    if (_loadingTickets) {
-      return const Padding(
-        padding: EdgeInsets.all(20),
-        child: Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
-    }
-
-    if (_ticketError != null) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            children: [
-              Text(
-                _ticketError!,
-                style: TextStyle(
-                  color: cs.error,
-                ),
-              ),
-
-              TextButton.icon(
-                onPressed: _loadTickets,
-                icon: const Icon(
-                  Icons.refresh,
-                ),
-                label: const Text(
-                  'Thử lại',
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (_tickets.isEmpty) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            children: [
-              Icon(
-                Icons.confirmation_number_outlined,
-                size: 42,
-                color: cs.outline,
-              ),
-
-              const SizedBox(height: 10),
-
+            ] else
               const Text(
-                'Bạn chưa đăng ký vé tháng tại bãi xe này.',
-                textAlign: TextAlign.center,
+                'Chọn xe và bãi để xem tổng tiền',
               ),
-            ],
-          ),
-        ),
-      );
-    }
 
-    return Column(
-      children: _tickets
-          .map(
-            (ticket) => _buildTicketCard(
-              ticket,
-              cs,
+            const SizedBox(height: 16),
+
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: _submitting ||
+                        _loadingPrice ||
+                        _monthlyPrice == null
+                    ? null
+                    : _register,
+                child: _submitting
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child:
+                            CircularProgressIndicator(
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Text('Đăng ký vé tháng'),
+              ),
             ),
-          )
-          .toList(),
+          ],
+        ),
+      ),
     );
   }
 
   // =========================================
-  // CHỌN XE
+  // HIỂN THỊ VÉ THÁNG
   // =========================================
 
-  Widget _buildVehicleSelector(
-    ColorScheme cs,
+  Widget _buildTicket(
+    Map<String, dynamic> ticket,
   ) {
-    if (_loadingVehicles) {
-      return const Padding(
-        padding: EdgeInsets.all(12),
-        child: Row(
+    final status =
+        ticket['trang_thai']?.toString() ?? '';
+
+    final active = status == 'hieu_luc';
+
+    return Card(
+      child: ListTile(
+        isThreeLine: true,
+        title: Text(
+          '${ticket['bien_so'] ?? 'Xe'} - '
+          '${ticket['ten_bai'] ?? 'Bãi xe'}',
+        ),
+        subtitle: Column(
+          crossAxisAlignment:
+              CrossAxisAlignment.start,
           children: [
-            SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-              ),
-            ),
-
-            SizedBox(width: 12),
-
             Text(
-              'Đang tải danh sách xe...',
+              'Từ ${ticket['ngay_bat_dau']} '
+              'đến ${ticket['ngay_het_han']}',
+            ),
+            Text(
+              'Giá: ${_money(ticket['gia'])}',
+            ),
+            Text(
+              'Trạng thái: $status',
+            ),
+            Text(
+              'Còn lại: '
+              '${ticket['so_ngay_con_lai'] ?? 0} '
+              'ngày',
             ),
           ],
         ),
-      );
-    }
-
-    if (_vehicleError != null) {
-      return Column(
-        children: [
-          Text(
-            _vehicleError!,
-            style: TextStyle(
-              color: cs.error,
-            ),
-          ),
-
-          TextButton.icon(
-            onPressed: _loadVehicles,
-            icon: const Icon(Icons.refresh),
-            label: const Text('Thử lại'),
-          ),
-        ],
-      );
-    }
-
-    if (_vehicles.isEmpty) {
-      return Text(
-        'Bạn chưa có phương tiện. '
-        'Hãy thêm xe trong mục Xe.',
-        style: TextStyle(
-          color: cs.error,
-        ),
-      );
-    }
-
-    return DropdownButtonFormField<int>(
-      initialValue: _selectedVehicleId,
-      isExpanded: true,
-      decoration: InputDecoration(
-        prefixIcon: const Icon(
-          Icons.directions_car_outlined,
-        ),
-        border: OutlineInputBorder(
-          borderRadius:
-              BorderRadius.circular(12),
+        trailing: PopupMenuButton<String>(
+          enabled: !_submitting,
+          onSelected: (value) {
+            if (value == 'renew') {
+              _renew(ticket);
+            } else if (value == 'cancel') {
+              _cancel(ticket);
+            }
+          },
+          itemBuilder: (context) => [
+            if (status != 'da_huy')
+              const PopupMenuItem(
+                value: 'renew',
+                child: Text('Gia hạn'),
+              ),
+            if (active)
+              const PopupMenuItem(
+                value: 'cancel',
+                child: Text('Hủy vé'),
+              ),
+          ],
         ),
       ),
-      items: _vehicles.map((vehicle) {
-        return DropdownMenuItem<int>(
-          value: vehicle.id,
-          child: Text(
-            vehicle.plate,
-            overflow: TextOverflow.ellipsis,
-          ),
-        );
-      }).toList(),
-      onChanged: _registering
-          ? null
-          : (value) {
-              setState(() {
-                _selectedVehicleId = value;
-              });
-            },
     );
   }
 
@@ -933,325 +900,62 @@ class _MonthlyTicketScreenState
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-
     return Scaffold(
-      backgroundColor: cs.surface,
-
       appBar: AppBar(
         title: const Text('Vé tháng'),
-        centerTitle: true,
-        actions: [
-          IconButton(
-            onPressed: _loadTickets,
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Làm mới vé tháng',
-          ),
-        ],
       ),
+      body: _loading
+          ? const Center(
+              child: CircularProgressIndicator(),
+            )
+          : _error != null
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment:
+                        MainAxisAlignment.center,
+                    children: [
+                      Text(_error!),
 
-      body: RefreshIndicator(
-        onRefresh: () async {
-          await Future.wait([
-            _loadVehicles(),
-            _loadTickets(),
-          ]);
-        },
+                      const SizedBox(height: 12),
 
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            // THÔNG TIN BÃI XE
-
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: cs.primaryContainer,
-                borderRadius:
-                    BorderRadius.circular(20),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.local_parking_rounded,
-                    size: 36,
-                    color: cs.primary,
+                      ElevatedButton(
+                        onPressed: _loadData,
+                        child: const Text('Thử lại'),
+                      ),
+                    ],
                   ),
+                )
+              : RefreshIndicator(
+                  onRefresh: _loadData,
+                  child: ListView(
+                    physics:
+                        const AlwaysScrollableScrollPhysics(),
+                    padding:
+                        const EdgeInsets.all(16),
+                    children: [
+                      _buildRegistration(),
 
-                  const SizedBox(width: 16),
+                      const SizedBox(height: 16),
 
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.lot.name,
-                          style: theme
-                              .textTheme
-                              .titleLarge
-                              ?.copyWith(
-                                fontWeight:
-                                    FontWeight.bold,
-                              ),
+                      const Text(
+                        'Vé tháng của tôi',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
                         ),
+                      ),
 
-                        const SizedBox(height: 6),
+                      const SizedBox(height: 8),
 
-                        Text(widget.lot.address),
-                      ],
-                    ),
+                      if (_tickets.isEmpty)
+                        const Center(
+                          child: Text('Chưa có vé tháng'),
+                        )
+                      else
+                        ..._tickets.map(_buildTicket),
+                    ],
                   ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 28),
-
-            // DANH SÁCH VÉ
-
-            Text(
-              'Vé tháng của bạn',
-              style: theme.textTheme.titleLarge
-                  ?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-            ),
-
-            const SizedBox(height: 16),
-
-            _buildTicketList(cs),
-
-            const SizedBox(height: 20),
-
-            // FORM ĐĂNG KÝ
-
-            Text(
-              'Đăng ký vé tháng mới',
-              style: theme.textTheme.titleLarge
-                  ?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-            ),
-
-            const SizedBox(height: 16),
-
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Xe đăng ký',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    _buildVehicleSelector(cs),
-
-                    const Divider(height: 32),
-
-                    const Text(
-                      'Ngày bắt đầu',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(
-                        Icons.calendar_today_outlined,
-                      ),
-                      title: Text(
-                        _formatDate(_startDate),
-                      ),
-                      subtitle: const Text(
-                        'Vé bắt đầu từ ngày đăng ký',
-                      ),
-                    ),
-
-                    const Divider(),
-
-                    const Text(
-                      'Thời hạn đăng ký',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text('Số tháng'),
-                        ),
-
-                        IconButton(
-                          onPressed: _months > 1 &&
-                                  !_registering
-                              ? () {
-                                  setState(() {
-                                    _months--;
-                                  });
-                                }
-                              : null,
-                          icon: const Icon(
-                            Icons.remove_circle_outline,
-                          ),
-                        ),
-
-                        Text(
-                          '$_months',
-                          style: theme
-                              .textTheme
-                              .titleLarge,
-                        ),
-
-                        IconButton(
-                          onPressed: _months < 12 &&
-                                  !_registering
-                              ? () {
-                                  setState(() {
-                                    _months++;
-                                  });
-                                }
-                              : null,
-                          icon: const Icon(
-                            Icons.add_circle_outline,
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const Divider(),
-
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Ngày hết hạn dự kiến',
-                          ),
-                        ),
-
-                        Text(
-                          _formatDate(_endDate),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const Divider(height: 32),
-
-                    const Text(
-                      'Phương thức thanh toán',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-
-                    const ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        Icons.payments_outlined,
-                      ),
-                      title: Text('Tiền mặt'),
-                      subtitle: Text(
-                        'Thanh toán tại bãi xe',
-                      ),
-                    ),
-                  ],
                 ),
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerLow,
-                borderRadius:
-                    BorderRadius.circular(16),
-              ),
-              child: const Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Tổng tiền',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-
-                  Text('Chưa xác định'),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-          ],
-        ),
-      ),
-
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: SizedBox(
-            height: 54,
-            child: FilledButton(
-              onPressed: _registering ||
-                      _loadingVehicles ||
-                      _vehicles.isEmpty ||
-                      _selectedVehicleId == null
-                  ? null
-                  : _register,
-
-              style: FilledButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                  borderRadius:
-                      BorderRadius.circular(16),
-                ),
-              ),
-
-              child: _registering
-                  ? const Row(
-                      mainAxisAlignment:
-                          MainAxisAlignment.center,
-                      children: [
-                        SizedBox(
-                          width: 22,
-                          height: 22,
-                          child:
-                              CircularProgressIndicator(
-                                strokeWidth: 2,
-                              ),
-                        ),
-
-                        SizedBox(width: 12),
-
-                        Text('Đang đăng ký...'),
-                      ],
-                    )
-                  : const Text(
-                      'Xác nhận đăng ký',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

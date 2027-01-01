@@ -1,8 +1,16 @@
-
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Cho phép ứng dụng truy cập Internet -->
-    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission
+        android:name="android.permission.INTERNET"/>
+
+    <!-- Quyền truy cập vị trí chính xác -->
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"/>
+
+    <!-- Quyền truy cập vị trí gần đúng -->
+    <uses-permission
+        android:name="android.permission.ACCESS_COARSE_LOCATION"/>
 
     <application
         android:label="parking_client"
@@ -25,8 +33,11 @@
                 android:resource="@style/NormalTheme"/>
 
             <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
+                <action
+                    android:name="android.intent.action.MAIN"/>
+
+                <category
+                    android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
 
         </activity>
@@ -39,8 +50,11 @@
 
     <queries>
         <intent>
-            <action android:name="android.intent.action.PROCESS_TEXT"/>
-            <data android:mimeType="text/plain"/>
+            <action
+                android:name="android.intent.action.PROCESS_TEXT"/>
+
+            <data
+                android:mimeType="text/plain"/>
         </intent>
     </queries>
 
